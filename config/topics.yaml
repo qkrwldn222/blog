@@ -1,0 +1,43 @@
+article_types:
+  - DAILY_MARKET
+  - EVENT
+  - EARNINGS
+  - COMPANY_UPDATE
+  - DEEP_DIVE
+  - CRYPTO_UPDATE
+  - MACRO
+  - WEEKLY_SCHEDULE
+  - EDUCATION
+  - WHAT_CHANGED
+
+# 하루 주제 밸런스 (소재가 없으면 0개 허용)
+balance:
+  korea: 2
+  us: 2
+  crypto: 2
+  allow_underfill: true
+
+# Topic Discovery 가 감시하는 신호
+discovery_signals:
+  - PRICE_MOVE
+  - VOLUME_SPIKE
+  - EARNINGS
+  - DISCLOSURE
+  - MACRO_RELEASE
+  - ETF_EVENT
+  - TOKEN_UNLOCK
+  - NETWORK_UPGRADE
+  - REGULATION
+
+# Evergreen Queue — 실시간 소재가 없을 때 사용
+evergreen:
+  - "PER이란 무엇인가"
+  - "FCF가 중요한 이유"
+  - "영업이익과 순이익의 차이"
+  - "미국주식 실적 발표 보는 법"
+  - "DART 공시 읽는 법"
+  - "10-K와 10-Q의 차이"
+  - "Bitcoin dominance란"
+  - "Token unlock이 가격에 미치는 영향"
+  - "ETF 괴리율 이해하기"
+  - "미국 국채금리와 성장주의 관계"

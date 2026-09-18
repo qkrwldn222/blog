@@ -1,0 +1,9 @@
+{
+  "timestamp": "2026-09-17T00:00:00+00:00",
+  "currency": "KRW",
+  "price": "158420000",
+  "previous_close": "152100000",
+  "change_rate": 0.0415,
+  "volume": 8421,
+  "source_url": "https://example.invalid/fixture/btc"
+}

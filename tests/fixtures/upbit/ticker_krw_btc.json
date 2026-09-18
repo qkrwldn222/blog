@@ -1,0 +1,23 @@
+[{
+  "market": "KRW-BTC",
+  "trade_date": "20260917",
+  "trade_time": "030000",
+  "trade_date_kst": "20260917",
+  "trade_timestamp": 1789628400000,
+  "opening_price": 152100000,
+  "high_price": 159900000,
+  "low_price": 151800000,
+  "trade_price": 158420000,
+  "prev_closing_price": 152100000,
+  "change": "RISE",
+  "change_price": 6320000,
+  "change_rate": 0.0415516108,
+  "signed_change_price": 6320000,
+  "signed_change_rate": 0.0415516108,
+  "trade_volume": 0.12345678,
+  "acc_trade_price": 412000000000,
+  "acc_trade_price_24h": 981500000000,
+  "acc_trade_volume": 2601.5,
+  "acc_trade_volume_24h": 6203.25,
+  "timestamp": 1789628400123
+}]

@@ -1,0 +1,68 @@
+# Provider 설정. 코드는 이 설정을 통해서만 외부 API 를 알게 한다.
+providers:
+  dart:
+    enabled: true
+    base_url: "https://opendart.fss.or.kr/api"
+    api_key_env: DART_API_KEY
+    rate_limit_per_minute: 60
+    timeout_sec: 15
+
+  sec:
+    enabled: true
+    base_url: "https://data.sec.gov"
+    user_agent_env: SEC_USER_AGENT
+    rate_limit_per_second: 8      # SEC automated access 정책 준수
+    timeout_sec: 20
+
+  fred:
+    enabled: true
+    base_url: "https://api.stlouisfed.org/fred"
+    api_key_env: FRED_API_KEY
+    timeout_sec: 15
+
+  upbit:
+    enabled: true
+    base_url: "https://api.upbit.com/v1"
+    rate_limit_per_second: 8
+    timeout_sec: 10
+
+  kis:
+    enabled: false                # 서비스 신청 후 활성화
+    base_url: "https://openapi.koreainvestment.com:9443"
+    app_key_env: KIS_APP_KEY
+    app_secret_env: KIS_APP_SECRET
+    timeout_sec: 15
+
+  crypto_global:
+    enabled: false
+    kind: coingecko_compatible
+    base_url: "https://api.coingecko.com/api/v3"
+    api_key_env: CRYPTO_PROVIDER_API_KEY
+    timeout_sec: 15
+
+# 재시도 / 캐시
+http:
+  retries: 3
+  backoff_base_sec: 0.5
+  backoff_max_sec: 8.0
+
+cache_ttl_sec:
+  quote: 45
+  daily_candle: 600
+  company_profile: 604800        # 7d
+  historical_financials: 86400   # 1d
+  disclosure_list: 300
+  macro_series: 3600
+
+# Source Confidence Engine
+source_tiers:
+  S: ["opendart.fss.or.kr", "sec.gov", "fred.stlouisfed.org", "krx.co.kr", "bok.or.kr", "federalreserve.gov", "ir."]
+  A: ["reuters.com", "bloomberg.com"]
+  B: ["mk.co.kr", "hankyung.com", "cnbc.com", "wsj.com", "ft.com"]
+  C: ["default_news", "blog"]
+  D: ["unknown", "social"]
+
+source_policy:
+  tier_d_allowed_for_facts: false
+  tier_c_alone_allowed_for_numbers: false
+  require_tier_s_for_financials: true

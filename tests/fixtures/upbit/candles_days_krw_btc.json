@@ -1,0 +1,4 @@
+[
+  {"market":"KRW-BTC","candle_date_time_utc":"2026-09-16T00:00:00","candle_date_time_kst":"2026-09-16T09:00:00","opening_price":151200000,"high_price":153400000,"low_price":150100000,"trade_price":152100000,"timestamp":1789542000000,"candle_acc_trade_price":388000000000,"candle_acc_trade_volume":2551.5,"prev_closing_price":150800000,"change_price":1300000,"change_rate":0.0086},
+  {"market":"KRW-BTC","candle_date_time_utc":"2026-09-15T00:00:00","candle_date_time_kst":"2026-09-15T09:00:00","opening_price":150500000,"high_price":151900000,"low_price":149200000,"trade_price":150800000,"timestamp":1789455600000,"candle_acc_trade_price":301000000000,"candle_acc_trade_volume":2001.25,"prev_closing_price":150200000,"change_price":600000,"change_rate":0.0039}
+]

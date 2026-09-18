@@ -1,0 +1,10 @@
+{
+  "status": "000",
+  "message": "정상",
+  "list": [
+    {"rcept_no":"20260814000456","reprt_code":"11012","bsns_year":"2026","corp_code":"00126380","sj_div":"IS","sj_nm":"손익계산서","account_id":"ifrs-full_Revenue","account_nm":"매출액","thstrm_nm":"제 58 기 반기","thstrm_amount":"152,300,000,000,000","frmtrm_amount":"143,100,000,000,000","currency":"KRW","ord":"1"},
+    {"rcept_no":"20260814000456","reprt_code":"11012","bsns_year":"2026","corp_code":"00126380","sj_div":"IS","sj_nm":"손익계산서","account_id":"dart_OperatingIncomeLoss","account_nm":"영업이익","thstrm_nm":"제 58 기 반기","thstrm_amount":"18,400,000,000,000","frmtrm_amount":"12,900,000,000,000","currency":"KRW","ord":"5"},
+    {"rcept_no":"20260814000456","reprt_code":"11012","bsns_year":"2026","corp_code":"00126380","sj_div":"IS","sj_nm":"손익계산서","account_id":"ifrs-full_ProfitLoss","account_nm":"당기순이익","thstrm_nm":"제 58 기 반기","thstrm_amount":"14,200,000,000,000","frmtrm_amount":"10,100,000,000,000","currency":"KRW","ord":"9"},
+    {"rcept_no":"20260814000456","reprt_code":"11012","bsns_year":"2026","corp_code":"00126380","sj_div":"BS","sj_nm":"재무상태표","account_id":"ifrs-full_CashAndCashEquivalents","account_nm":"현금및현금성자산","thstrm_nm":"제 58 기 반기말","thstrm_amount":"-","frmtrm_amount":"70,000,000,000,000","currency":"KRW","ord":"2"}
+  ]
+}

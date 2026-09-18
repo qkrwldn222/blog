@@ -1,0 +1,78 @@
+writing:
+  language: ko
+  commentary_style: balanced
+  comment_render_style: B      # A=💬 표시 / B=본문 통합(기본) / C=박스형
+
+  styles:
+    conservative:
+      opinion_strength: 0.25
+      casualness: 0.15
+    balanced:
+      opinion_strength: 0.45
+      casualness: 0.35
+    conversational:
+      opinion_strength: 0.60
+      casualness: 0.55
+
+commentary:
+  enabled: true
+  density:
+    min: 2
+    max: 5
+  allowed_types:
+    - KEY_POINT
+    - WHY_IT_MATTERS
+    - CAUTION
+    - WHAT_TO_WATCH
+    - ONE_LINE_TAKE
+  min_confidence: 0.50
+  require_fact_reference: true
+  good_positions:
+    - after_financials
+    - after_price_reaction
+    - between_evidence
+    - before_upcoming_events
+    - final_take
+
+persona:
+  name: "default_market_editor"
+  tone:
+    casualness: 0.35
+    assertiveness: 0.45
+    technical_depth: 0.60
+  preferences:
+    prefer_numbers: true
+    explain_jargon: true
+    avoid_hype: true
+    use_short_paragraphs: true
+  phrases:
+    allowed:
+      - "여기서 중요한 건"
+      - "조금 더 보면"
+      - "반대로"
+      - "개인적으로 눈에 들어오는 부분은"
+      - "숫자만 보면"
+      - "아직 확인할 부분도 있다"
+
+# 금지 규칙 (Reviewer 가 검사)
+banned:
+  phrases:
+    - "무조건 오른다"
+    - "지금 안 사면 늦는다"
+    - "100배"
+    - "폭등 확정"
+    - "인생 역전"
+    - "지금 매수"
+    - "지금 매도"
+    - "목표가"
+    - "손절가"
+  fabricated_experience_patterns:
+    - "내가 이 주식을"
+    - "내가 어제 샀"
+    - "추가매수했"
+    - "내 경험상"
+
+# 사용자 관점 Override (선택)
+user_notes: {}
+  # "NASDAQ:NVDA":
+  #   - "마진보다 데이터센터 매출 추이를 중요하게 보고 싶음"

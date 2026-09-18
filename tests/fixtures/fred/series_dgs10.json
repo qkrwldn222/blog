@@ -1,0 +1,11 @@
+{
+  "seriess": [{
+    "id": "DGS10",
+    "title": "Market Yield on U.S. Treasury Securities at 10-Year Constant Maturity",
+    "observation_start": "1962-01-02",
+    "frequency": "Daily",
+    "units": "Percent",
+    "units_short": "%",
+    "seasonal_adjustment_short": "NSA"
+  }]
+}

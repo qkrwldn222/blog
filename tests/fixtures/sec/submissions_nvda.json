@@ -1,0 +1,22 @@
+{
+  "cik": "1045810",
+  "entityType": "operating",
+  "name": "NVIDIA CORP",
+  "tickers": ["NVDA"],
+  "exchanges": ["Nasdaq"],
+  "filings": {
+    "recent": {
+      "accessionNumber": ["0001045810-26-000131", "0001045810-26-000123", "0001045810-26-000090"],
+      "filingDate": ["2026-09-03", "2026-08-27", "2026-05-28"],
+      "reportDate": ["2026-09-03", "2026-07-27", "2026-04-27"],
+      "acceptanceDateTime": ["2026-09-03T21:00:00.000Z", "2026-08-27T20:05:00.000Z", "2026-05-28T20:05:00.000Z"],
+      "form": ["8-K", "10-Q", "10-Q"],
+      "items": ["2.02,9.01", "", ""],
+      "size": [123456, 2345678, 2245678],
+      "isXBRL": [1, 1, 1],
+      "primaryDocument": ["nvda-8k.htm", "nvda-10q.htm", "nvda-10q-q1.htm"],
+      "primaryDocDescription": ["Results of Operations and Financial Condition", "Quarterly report FY27 Q2", "Quarterly report FY27 Q1"]
+    },
+    "files": []
+  }
+}

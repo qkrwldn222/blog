@@ -1,0 +1,27 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.DS_Store
+
+# 로컬 도구 설정 (권한 허용 목록 등)
+.claude/settings.local.json
+
+# 로컬 데이터 / 산출물
+data/cache/
+data/exports/
+*.sqlite3
+*.db
+output/draft/
+output/ready/
+output/rejected/
+output/published/
+!output/**/.gitkeep

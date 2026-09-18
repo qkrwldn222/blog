@@ -1,0 +1,63 @@
+topic_score:
+  weights:
+    importance: 0.25
+    freshness: 0.20
+    price_reaction: 0.15
+    search_potential: 0.15
+    source_quality: 0.10
+    novelty: 0.10
+    data_completeness: 0.05
+
+  thresholds:
+    auto_draft: 80
+    candidate: 65
+    backlog: 50
+
+duplicate:
+  semantic_skip_threshold: 0.90
+  update_threshold: 0.75
+  lookback_days: 45
+
+# Freshness Score 감쇠 (half-life, 분 단위)
+freshness_half_life_min:
+  quote: 30
+  news: 720             # 12h
+  disclosure: 4320      # 3d
+  earnings: 43200       # 30d
+  company_profile: 259200  # 180d
+
+price_reaction:
+  windows_days: [0, 1, 3, 5, 20]
+  volume_ratio_baseline_days: 20
+
+# 검색 유입 잠재력 — Article Type 별 기본값 (0~1).
+# V3 의 성과 피드백 루프가 붙으면 이 값을 실제 유입 데이터로 갱신한다.
+search_potential:
+  article_type:
+    EARNINGS: 0.90
+    WHAT_CHANGED: 0.85
+    EVENT: 0.70
+    MACRO: 0.70
+    CRYPTO_UPDATE: 0.65
+    COMPANY_UPDATE: 0.60
+    DAILY_MARKET: 0.55
+    DEEP_DIVE: 0.55
+    WEEKLY_SCHEDULE: 0.45
+    EDUCATION: 0.60
+  default: 0.50
+  watchlist_bonus: 0.10
+
+# Source Tier → 점수
+source_quality_by_tier:
+  S: 1.00
+  A: 0.80
+  B: 0.60
+  C: 0.30
+  D: 0.00
+
+# Data Completeness 에서 확인하는 항목
+completeness_checks:
+  - quote
+  - candles
+  - sources
+  - primary_source

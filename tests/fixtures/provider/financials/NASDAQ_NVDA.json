@@ -1,0 +1,8 @@
+[
+  {"predicate": "revenue", "value": "46700000000", "value_num": 46700000000.0, "unit": "USD", "period_label": "2026-Q2", "effective_at": "2026-08-27T20:05:00+00:00"},
+  {"predicate": "operating_income", "value": "30100000000", "value_num": 30100000000.0, "unit": "USD", "period_label": "2026-Q2", "effective_at": "2026-08-27T20:05:00+00:00"},
+  {"predicate": "eps", "value": "1.08", "value_num": 1.08, "unit": "USD", "period_label": "2026-Q2", "effective_at": "2026-08-27T20:05:00+00:00"},
+  {"predicate": "revenue", "value": "44100000000", "value_num": 44100000000.0, "unit": "USD", "period_label": "2026-Q1", "effective_at": "2026-05-28T20:05:00+00:00"},
+  {"predicate": "operating_income", "value": "27600000000", "value_num": 27600000000.0, "unit": "USD", "period_label": "2026-Q1", "effective_at": "2026-05-28T20:05:00+00:00"},
+  {"predicate": "revenue", "value": "39300000000", "value_num": 39300000000.0, "unit": "USD", "period_label": "2025-Q4", "effective_at": "2026-02-26T21:05:00+00:00"}
+]

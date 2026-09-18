@@ -1,0 +1,91 @@
+# 감시 대상과 시장별 임계값.
+#
+# watchlist 항목의 `codes` 는 Provider 고유 코드다 (Asset.provider_codes 로 들어간다).
+# 코드가 틀리면 "다른 회사의 공시"를 가져오게 되므로, 확인된 값만 적는다.
+# 비워두면 해당 Provider 수집만 건너뛴다 (AssetNotSupportedError → skip).
+
+markets:
+  korea:
+    enabled: true
+    currency: KRW
+    timezone: Asia/Seoul
+    # 정규장 시간. 장이 닫혀 있으면 마지막 종가를 최신값으로 본다.
+    # (휴장일 달력은 없다 — 주말과 정규장 시간만 반영)
+    session:
+      timezone: Asia/Seoul
+      open: "09:00"
+      close: "15:30"
+    indices: ["KOSPI", "KOSDAQ"]
+    macro_series: []
+    watchlist:
+      - id: "KRX:005930"
+        name: "삼성전자"
+        asset_type: STOCK
+        sector: "반도체"
+        codes:
+          dart: "00126380"
+      - id: "KRX:000660"
+        name: "SK하이닉스"
+        asset_type: STOCK
+        sector: "반도체"
+        codes: {}   # TODO: DART corp_code 확인 후 입력
+    surprise:
+      abs_daily_return: 0.05
+      volume_ratio_20d: 2.0
+
+  us:
+    enabled: true
+    currency: USD
+    timezone: America/New_York
+    session:
+      timezone: America/New_York
+      open: "09:30"
+      close: "16:00"
+    indices: ["SPX", "NDX", "DJI"]
+    macro_series: ["DGS10", "DFF", "CPIAUCSL", "UNRATE"]
+    watchlist:
+      - id: "NASDAQ:NVDA"
+        name: "NVIDIA"
+        asset_type: STOCK
+        sector: "Semiconductors"
+        codes:
+          sec_cik: "1045810"
+      - id: "NASDAQ:TSLA"
+        name: "Tesla"
+        asset_type: STOCK
+        sector: "Automobiles"
+        codes:
+          sec_cik: "1318605"
+    surprise:
+      abs_daily_return: 0.04
+      volume_ratio_20d: 2.0
+
+  crypto:
+    enabled: true
+    currency: KRW
+    timezone: UTC
+    session:
+      always_open: true   # 24시간 거래
+    macro_series: []
+    watchlist:
+      - id: "CRYPTO:BTC"
+        name: "비트코인"
+        asset_type: CRYPTO
+        codes: {}   # Upbit 은 asset_id 에서 market 코드를 파생한다
+      - id: "CRYPTO:ETH"
+        name: "이더리움"
+        asset_type: CRYPTO
+        codes: {}
+      - id: "CRYPTO:SOL"
+        name: "솔라나"
+        asset_type: CRYPTO
+        codes: {}
+    surprise:
+      abs_daily_return: 0.07
+      volume_ratio_20d: 2.5
+
+# Cross Asset Linker — 개별 종목에 연결할 관련 자산
+cross_asset:
+  "NASDAQ:NVDA": ["NASDAQ:AMD", "NYSE:TSM", "ETF:SOXX", "INDEX:NDX", "MACRO:DGS10"]
+  "CRYPTO:BTC": ["CRYPTO:ETH", "CRYPTO:SOL", "MACRO:BTC_DOMINANCE", "MACRO:DXY", "MACRO:DGS10"]
+  "KRX:005930": ["KRX:000660", "INDEX:KOSPI", "MACRO:USDKRW", "NASDAQ:NVDA"]

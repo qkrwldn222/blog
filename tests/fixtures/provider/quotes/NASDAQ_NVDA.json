@@ -1,0 +1,12 @@
+{
+  "timestamp": "2026-09-16T20:00:00+00:00",
+  "currency": "USD",
+  "price": "170.25",
+  "open": "177.80",
+  "high": "178.40",
+  "low": "169.90",
+  "previous_close": "177.71",
+  "volume": 412300000,
+  "value": "70200000000",
+  "source_url": "https://example.invalid/fixture/nvda"
+}
