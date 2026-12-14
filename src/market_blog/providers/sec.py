@@ -128,11 +128,16 @@ class SecProvider(DisclosureProvider, FinancialsProvider):
         )
         us_gaap = ((payload or {}).get("facts") or {}).get("us-gaap") or {}
 
-        # (predicate, period_label) 당 가장 최근에 제출된 값 하나만 남긴다.
-        best: dict[tuple[str, str], tuple[str, FinancialFactDTO]] = {}
+        # (predicate, period_label) 당 하나만 남긴다.
+        # 정렬 키는 (태그 우선순위, filed, end) 다.
+        best: dict[tuple[str, str], tuple[tuple[int, str, str], FinancialFactDTO]] = {}
 
         for predicate, tags in TAG_MAP.items():
-            for tag in tags:
+            # **태그가 존재한다고 거기서 멈추면 안 된다.**
+            # 회사가 도중에 태그를 바꾸면 옛 태그에 과거 데이터만 남는다.
+            # (NVDA: RevenueFromContractWith... 는 2022년까지, 이후는 Revenues)
+            # 첫 태그에서 break 하면 현재 매출이 통째로 빠진 실적 기사가 나온다.
+            for index, tag in enumerate(tags):
                 concept = us_gaap.get(tag)
                 if not concept:
                     continue
@@ -142,11 +147,17 @@ class SecProvider(DisclosureProvider, FinancialsProvider):
                         if fact is None or fact.period_label is None:
                             continue
                         key = (predicate, fact.period_label)
-                        filed = str(entry.get("filed") or "")
+                        # 우선순위: 선호 태그 > 최근 제출 > 늦은 기준일.
+                        # 같은 보고서 안에 현재값과 전기 비교값이 함께 들어 있고
+                        # 둘 다 같은 fy/fp/filed 를 갖는다 — end 까지 봐야 구분된다.
+                        rank = (
+                            -index,
+                            str(entry.get("filed") or ""),
+                            str(entry.get("end") or ""),
+                        )
                         current = best.get(key)
-                        if current is None or filed > current[0]:
-                            best[key] = (filed, fact)
-                break  # 선호 태그를 찾았으면 대체 태그는 보지 않는다
+                        if current is None or rank > current[0]:
+                            best[key] = (rank, fact)
 
         facts = [fact for _, fact in best.values()]
         facts.sort(key=lambda f: f.effective_at, reverse=True)

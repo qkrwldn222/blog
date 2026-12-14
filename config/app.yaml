@@ -8,7 +8,12 @@ app:
 
 article:
   language: ko
+  # 뉴스·재무 주장은 출처 2건 이상을 요구한다.
   minimum_sources: 2
+  # 시세는 다르다 — "비트코인이 9% 움직였다"를 확인해 줄 두 번째 출처가
+  # 구조적으로 없다. 거래소 자체가 1차 출처이므로 1건으로 충분하다.
+  # 대신 그 1건은 **반드시 Tier S(1차 출처)** 여야 한다.
+  minimum_sources_for_market_data: 1
   require_primary_source_for_financials: true
   max_articles_per_day: 6
 
@@ -26,14 +31,19 @@ daily:
   max_total: 6
 
 # 초기에는 scheduler 를 켜지 않고 CLI 수동 실행부터 시작한다.
+# 자체 데몬을 돌리지 않는다 — OS 스케줄러(cron/launchd)에 맡긴다.
+# `market-blog schedule --show` 가 crontab/plist 를 만들어 준다.
 scheduler:
-  enabled: false
+  enabled: false        # 설정을 켜도 자동 실행되지는 않는다. 설치는 직접 한다.
   runs:
     - at: "07:00"
+      market: all       # 미국장 마감 + 코인 overnight
       description: "미국장 마감 요약 / Crypto overnight 후보"
     - at: "16:30"
+      market: korea     # 국내 장 마감 직후
       description: "국내 증시 마감 후 후보"
     - at: "22:00"
+      market: us        # 미국장 개장 전
       description: "미국장 프리뷰 후보"
 
 llm:

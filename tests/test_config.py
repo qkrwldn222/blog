@@ -57,8 +57,9 @@ def test_cli_config_runs():
     assert result.exit_code == 0
 
 
-def test_unimplemented_command_points_at_the_design_doc():
-    """아직 없는 기능은 조용히 실패하지 않고 어디를 보면 되는지 알려준다."""
-    result = runner.invoke(app, ["backlog"])
-    assert result.exit_code == 2
-    assert "Evergreen" in result.stdout
+def test_every_designed_command_exists():
+    """설계서 §44 의 CLI 가 전부 있는지."""
+    result = runner.invoke(app, ["--help"])
+    assert result.exit_code == 0
+    for command in ("scan", "topics", "generate", "asset", "article", "review", "daily"):
+        assert command in result.stdout, f"{command} 명령이 없다"

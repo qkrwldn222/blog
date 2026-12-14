@@ -12,7 +12,7 @@ from sqlalchemy import Enum, Float, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from market_blog.domain.base import Base, TZDateTime, utcnow
-from market_blog.domain.enums import SourceTier
+from market_blog.domain.enums import SourceKind, SourceTier
 
 
 class Source(Base):
@@ -23,6 +23,12 @@ class Source(Base):
     publisher: Mapped[str] = mapped_column(String(200))
     title: Mapped[str] = mapped_column(Text)
     source_tier: Mapped[SourceTier] = mapped_column(Enum(SourceTier, native_enum=False), index=True)
+    kind: Mapped[SourceKind] = mapped_column(
+        Enum(SourceKind, native_enum=False), default=SourceKind.OTHER, index=True
+    )
+    # 이 출처가 다루는 자산. **뉴스를 자산에 붙이기 위한 것**이다 —
+    # 공시는 Event, 재무는 Fact 를 통해 연결되지만 뉴스는 그런 고리가 없다.
+    subject_id: Mapped[str | None] = mapped_column(String(64), default=None, index=True)
 
     # 뉴스 원문이 아니라 내부용 짧은 요약만 저장한다.
     summary: Mapped[str | None] = mapped_column(Text, default=None)
@@ -34,6 +40,11 @@ class Source(Base):
     hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
 
     freshness_score: Mapped[float | None] = mapped_column(Float, default=None)
+
+    @property
+    def is_news(self) -> bool:
+        """뉴스는 관측이 아니라 **주장**이다. 인용할 때 그렇게 다룬다."""
+        return self.kind is SourceKind.NEWS
 
     @property
     def is_primary(self) -> bool:

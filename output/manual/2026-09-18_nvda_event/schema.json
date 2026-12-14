@@ -1,0 +1,89 @@
+{
+  "$defs": {
+    "ArticleSection": {
+      "additionalProperties": false,
+      "description": "글의 한 섹션. heading 은 `## ` 없이 제목만.",
+      "properties": {
+        "heading": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Heading",
+          "type": "string"
+        },
+        "body": {
+          "minLength": 1,
+          "title": "Body",
+          "type": "string"
+        },
+        "fact_ids": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Fact Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "heading",
+        "body"
+      ],
+      "title": "ArticleSection",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Core Writer 의 출력. 코멘트는 아직 없다.",
+  "properties": {
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "slug": {
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[a-z0-9-]+$",
+      "title": "Slug",
+      "type": "string"
+    },
+    "summary": {
+      "maxLength": 400,
+      "minLength": 1,
+      "title": "Summary",
+      "type": "string"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/ArticleSection"
+      },
+      "minItems": 1,
+      "title": "Sections",
+      "type": "array"
+    },
+    "keywords": {
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 12,
+      "title": "Keywords",
+      "type": "array"
+    },
+    "data_basis": {
+      "description": "가격 기준시각, 실적 기준기간 등 '데이터 기준' 섹션에 들어갈 항목",
+      "items": {
+        "type": "string"
+      },
+      "title": "Data Basis",
+      "type": "array"
+    }
+  },
+  "required": [
+    "title",
+    "slug",
+    "summary",
+    "sections"
+  ],
+  "title": "ArticleDraft",
+  "type": "object"
+}

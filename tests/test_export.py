@@ -9,6 +9,7 @@ import yaml
 from sqlalchemy.orm import Session
 
 from market_blog.config import load_config
+from market_blog.domain.base import utcnow
 from market_blog.domain.enums import ArticleStatus, SourceTier
 from market_blog.llm import FakeLLMClient
 from market_blog.llm.schemas import ArticleSection, CommentarySet, SeoSuggestion
@@ -321,7 +322,8 @@ def test_filename_follows_the_convention(publish_session: Session, tmp_path: Pat
 
     parts = name.removesuffix(".md").split("_")
     assert len(parts) >= 5
-    assert parts[0] == "2026-09-17"  # 날짜
+    # 날짜는 **발행일**이다 — 데이터 기준시각(금요일 종가)이 아니다.
+    assert parts[0] == utcnow().strftime("%Y-%m-%d")
     assert parts[1] == "us"  # 시장
     assert parts[2] == "nvda"  # 심볼
     assert parts[3] == "earnings"  # 글 유형

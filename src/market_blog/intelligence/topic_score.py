@@ -143,12 +143,17 @@ class TopicScorer:
 
     def _importance(self, candidate: TopicCandidate) -> float:
         """가장 중요한 사건의 중요도. 사건이 여럿이면 소폭 가산한다."""
-        base = candidate.primary_event.importance_score
+        base = candidate.importance
         extra = min(0.1, 0.05 * (len(candidate.events) - 1))
         return min(1.0, base + extra)
 
     def _freshness(self, candidate: TopicCandidate) -> float:
         event = candidate.primary_event
+        if event is None:
+            # 상태 글감은 관측 시각이 곧 기준이다 — 시세 신선도로 잰다.
+            return freshness_score(
+                "quote", candidate.occurred_at, now=self.now, config=self.config
+            )
         kind = FRESHNESS_KIND.get(event.type, DEFAULT_FRESHNESS_KIND)
         return freshness_score(kind, event.event_at, now=self.now, config=self.config)
 
@@ -157,6 +162,11 @@ class TopicScorer:
         magnitudes = [
             abs(float(event.metrics.get("change_rate", 0.0) or 0.0)) for event in candidate.events
         ]
+        if candidate.is_state_topic:
+            # 상태 글감은 "사건 이후 반응" 이 없다. 대신 고점 대비 위치를 본다 —
+            # 고점에 가까울수록 읽을 이유가 크다.
+            gap = abs(float(candidate.metrics.get("drawdown_from_high", 0.0) or 0.0))
+            return max(0.0, 1.0 - gap / PRICE_REACTION_FULL_SCALE) if gap else 0.0
         if not magnitudes or max(magnitudes) == 0.0:
             return 0.0
         return min(1.0, max(magnitudes) / PRICE_REACTION_FULL_SCALE)
@@ -186,11 +196,16 @@ class TopicScorer:
 
     def _data_completeness(self, candidate: TopicCandidate) -> float:
         """글을 쓸 재료가 갖춰졌는가. 부족하면 점수가 깎여 자연히 뒤로 밀린다."""
+        metrics = candidate.metrics
+        sources = candidate.all_sources()
         checks = {
-            "quote": any("price" in e.metrics for e in candidate.events),
-            "candles": any("return_z_score" in e.metrics for e in candidate.events),
-            "sources": bool(candidate.all_sources()),
-            "primary_source": any(e.has_primary_source for e in candidate.events),
+            "quote": "price" in metrics,
+            # 사건이면 z-score, 상태면 고점 판정 구간 — 둘 다 과거 캔들이 있어야 나온다.
+            "candles": "return_z_score" in metrics or "window_days" in metrics,
+            "sources": bool(sources),
+            "primary_source": any(
+                getattr(s, "source_tier", None) is SourceTier.S for s in sources
+            ),
         }
         return sum(1 for passed in checks.values() if passed) / len(checks)
 

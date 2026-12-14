@@ -51,18 +51,49 @@ REPORT_CODES = {
 }
 
 # DART 계정명 → 내부 predicate
+#
+# **계정명은 보고서 종류마다 바뀐다.** 사업보고서는 "당기순이익", 반기는 "반기순이익",
+# 분기는 "분기순이익"이다. 연간 명칭만 넣어두면 분기 순이익이 통째로 빠지는데,
+# 매출·영업이익은 정상적으로 들어오므로 스캔은 성공으로 보인다.
+#
+# 부분 일치로 매칭하면 안 된다 — 아래는 전부 **다른 값**이다:
+#   "지배회사지분 반기순이익"   지배주주 지분만
+#   "법인세비용차감전순이익"     세전이익
+#   "기말 현금및현금성자산"      현금흐름표 값 (재무상태표 잔액이 아니다)
+#   "희석주당~"                희석 기준 (기본 EPS 와 다르다)
 ACCOUNT_MAP: dict[str, str] = {
+    # 매출
     "매출액": "revenue",
     "수익(매출액)": "revenue",
     "영업수익": "revenue",
+    # 매출총이익
+    "매출총이익": "gross_profit",
+    "매출총이익(손실)": "gross_profit",
+    # 영업이익
     "영업이익": "operating_income",
     "영업이익(손실)": "operating_income",
+    # 순이익 — 기간 명칭이 보고서마다 다르다
     "당기순이익": "net_income",
     "당기순이익(손실)": "net_income",
+    "반기순이익": "net_income",
+    "반기순이익(손실)": "net_income",
+    "분기순이익": "net_income",
+    "분기순이익(손실)": "net_income",
+    # 기본주당이익 — 회사마다 표기가 다르다
     "기본주당이익": "eps",
     "기본주당이익(손실)": "eps",
+    "기본주당순이익": "eps",
+    "기본주당순이익(손실)": "eps",
+    "기본주당반기순이익": "eps",
+    "기본주당분기순이익": "eps",
+    # 현금 — 재무상태표 잔액
     "현금및현금성자산": "cash",
 }
+
+# 같은 계정명이 여러 재무제표에 중복으로 실리고 **값이 다를 수 있다.**
+# 예: 자본변동표(SCE)의 "반기순이익"은 자본 구성요소별로 여러 행이 나온다.
+# 손익계산서를 먼저 보고, 없으면 다음 표로 내려간다.
+STATEMENT_PRIORITY = ("IS", "CIS", "BS", "CF", "SCE")
 
 
 class DartProvider(DisclosureProvider, FinancialsProvider):
@@ -196,7 +227,8 @@ class DartProvider(DisclosureProvider, FinancialsProvider):
         facts: list[FinancialFactDTO] = []
         seen: set[str] = set()
 
-        for row in rows:
+        # 우선순위가 높은 재무제표를 먼저 본다 (같은 계정명이 여러 표에 나온다).
+        for row in sorted(rows, key=_statement_rank):
             account = str(row.get("account_nm") or "").strip()
             predicate = ACCOUNT_MAP.get(account)
             if predicate is None or predicate in seen:
@@ -231,6 +263,16 @@ class DartProvider(DisclosureProvider, FinancialsProvider):
 
 
 # --- 파싱 헬퍼 ---
+
+
+def _statement_rank(row: dict[str, Any]) -> int:
+    """재무제표 우선순위. 목록에 없는 표는 맨 뒤로."""
+    division = str(row.get("sj_div") or "")
+    return (
+        STATEMENT_PRIORITY.index(division)
+        if division in STATEMENT_PRIORITY
+        else len(STATEMENT_PRIORITY)
+    )
 
 
 def _parse_kst_date(raw: Any) -> datetime | None:

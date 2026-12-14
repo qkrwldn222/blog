@@ -94,24 +94,35 @@ class HttpClient:
         path: str,
         params: dict[str, Any] | None = None,
         ttl: float = 0.0,
+        headers: dict[str, str] | None = None,
     ) -> Any:
-        """GET 후 JSON 파싱. TTL 이내면 캐시를 쓴다."""
+        """GET 후 JSON 파싱. TTL 이내면 캐시를 쓴다.
+
+        `headers` 는 호출마다 달라지는 헤더용이다 (예: KIS 의 `tr_id`).
+        **캐시 키에는 넣지 않는다** — 토큰이 바뀔 때마다 캐시가 무효화되면
+        토큰 갱신이 곧 캐시 초기화가 되어 호출 한도를 빠르게 소진한다.
+        """
         key = cache_key(self.provider, path, params)
         cached = self.cache.get(key)
         if cached is not None:
             return cached
 
-        payload = self._request_with_retry(path, params)
+        payload = self._request_with_retry(path, params, headers)
         self.cache.set(key, payload, ttl)
         return payload
 
-    def _request_with_retry(self, path: str, params: dict[str, Any] | None) -> Any:
+    def _request_with_retry(
+        self,
+        path: str,
+        params: dict[str, Any] | None,
+        headers: dict[str, str] | None = None,
+    ) -> Any:
         last_error: Exception | None = None
 
         for attempt in range(self.retries + 1):
             self.rate_limiter.wait()
             try:
-                response = self._client.get(path, params=params)
+                response = self._client.get(path, params=params, headers=headers)
             except httpx.TimeoutException as exc:
                 last_error = ProviderUnavailableError(self.provider, f"timeout: {exc}")
             except httpx.HTTPError as exc:

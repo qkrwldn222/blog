@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from market_blog.config import load_config
 from market_blog.domain.asset import Asset
+from market_blog.domain.base import utcnow
 from market_blog.domain.enums import ArticleStatus, RejectReason, SourceTier
 from market_blog.domain.source import Source
 from market_blog.llm.schemas import ArticleSection
@@ -21,6 +22,7 @@ from market_blog.writing import (
     publish,
     split_sentences,
 )
+from market_blog.writing.fact_checker import allowed_values, find_supporting_key
 from tests.conftest import make_fact
 from tests.test_writer import Q2, make_comment, make_draft, make_pack
 
@@ -429,7 +431,8 @@ def test_published_filename_follows_convention(publish_session: Session, tmp_pat
     result = publish(publish_session, make_draft(), [], pack, report, output_root=tmp_path)
 
     name = result.path.name
-    assert name.startswith("2026-09-17_us_nvda_earnings_")
+    # 날짜는 발행일이다 (data_as_of 가 아니다 — 주말이면 며칠 전이 된다)
+    assert name.startswith(f"{utcnow():%Y-%m-%d}_us_nvda_earnings_")
     assert name.endswith(".md")
 
 
@@ -446,3 +449,148 @@ def test_rejected_article_is_not_counted_as_prior_coverage(
     publish_session.commit()
 
     assert ArticleRepository(publish_session).recent_for_asset(nvda.id) == []
+
+
+def test_comma_before_currency_is_not_a_number():
+    """`[\\d,]+` 로 쓰면 쉼표 하나가 금액이 된다.
+
+    "숫자가 없어, 원인을" 의 ", 원" 이 값 없는 MONEY 로 잡혀
+    근거를 찾지 못하고 멀쩡한 글이 UNSOURCED_NUMBER 로 반려됐다.
+    """
+    assert extract_claims("이 자료에는 숫자가 없어, 원인을 단정하지 않는다") == []
+    assert extract_claims("매출은 늘었고, 배당은 없다") == []
+    assert extract_claims("증가했고, 억지로 추정하지 않는다") == []
+
+
+def test_digits_are_still_read_after_the_comma_fix():
+    values = {c.value for c in extract_claims("매출 962억 달러, 전분기 대비 2.4배")}
+    assert 96200000000.0 in values
+    assert 2.4 in values
+
+
+def test_compound_korean_money_is_read_as_one_number():
+    """"2조 7,870억 달러" 는 한국어에서 자연스러운 표기다.
+
+    따로 읽지 않으면 "2조" 와 "7,870억" 으로 쪼개져 둘 다 검증에 실패한다.
+    """
+    claims = extract_claims("전체 시가총액은 2조 7,870억 달러다")
+
+    assert len(claims) == 1
+    assert claims[0].value == pytest.approx(2_787_000_000_000)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("1조 2,000억 원", 1_200_000_000_000),
+        ("3억 5,000만 원", 350_000_000),
+        ("962억 달러", 96_200_000_000),
+        ("2조", 2_000_000_000_000),
+    ],
+)
+def test_korean_units_scale_correctly(text: str, expected: float):
+    assert extract_claims(text)[0].value == pytest.approx(expected)
+
+
+def test_reversed_units_are_not_treated_as_compound():
+    """"7,870억 2조" 는 말이 안 된다 — 복합으로 읽으면 엉뚱한 값이 나온다."""
+    values = {c.value for c in extract_claims("7,870억 2조")}
+    assert 787_000_000_000 in values  # 각각 따로 읽힌다
+
+
+# =====================================================================
+# 뉴스 인용
+# =====================================================================
+
+
+def news_pack(**overrides):  # noqa: ANN201
+    from market_blog.domain.enums import SourceTier
+    from market_blog.research.research_pack import NewsRef
+    from tests.test_writer import NOW, make_pack
+
+    defaults = dict(
+        news=[
+            NewsRef(
+                id="src_news",
+                title="Bitcoin cycle bottom may already be in at $58K, says analyst",
+                publisher="Cointelegraph",
+                tier=SourceTier.C,
+                published_at=NOW,
+                url="https://example.invalid/n",
+            )
+        ]
+    )
+    defaults.update(overrides)
+    return make_pack(**defaults)
+
+
+def test_quoted_number_must_exist_in_the_article():
+    """"OO에 따르면 X" 를 쓰려면 OO가 정말 X 라고 했어야 한다."""
+    allowed = allowed_values(news_pack())
+    quoted = allowed["news:src_news"]
+
+    # "$58K" 를 58 로 읽으면 인용 검증이 어긋난다 — 뉴스 제목에 흔한 표기다.
+    assert any(pytest.approx(58000) == v for v in quoted)
+    assert not any(pytest.approx(99000) == v for v in quoted)
+
+
+def test_quoting_without_naming_the_outlet_is_rejected():
+    """매체를 빼면 남의 주장이 우리 관측처럼 읽힌다."""
+    pack = news_pack()
+    draft = make_draft(
+        sections=[
+            ArticleSection(heading="전망", body="사이클 바닥은 58,000달러다.", fact_ids=[])
+        ]
+    )
+
+    report = FactChecker(load_config()).check(draft, pack)
+
+    assert report.unattributed
+    assert not report.passed
+
+
+def test_quoting_with_attribution_passes():
+    pack = news_pack()
+    draft = make_draft(
+        sections=[
+            ArticleSection(
+                heading="전망",
+                body="Cointelegraph에 따르면 사이클 바닥은 58,000달러라고 한다.",
+                fact_ids=[],
+            )
+        ]
+    )
+
+    report = FactChecker(load_config()).check(draft, pack)
+
+    assert not report.unattributed
+    assert not report.unverified
+
+
+def test_own_data_wins_over_a_coincidental_news_number():
+    """같은 숫자가 우리 계산에도 뉴스에도 있으면 **인용이 아니라 관측**이다.
+
+    뉴스 키가 먼저 잡히면 멀쩡한 문장이 "매체를 밝혀라" 로 반려된다.
+    """
+    from market_blog.domain.enums import SourceTier
+    from market_blog.research.research_pack import NewsRef
+    from tests.test_writer import NOW
+
+    pack = news_pack(
+        news=[
+            NewsRef(
+                id="src_news",
+                title="어떤 기사 46,700 관련",
+                publisher="CoinDesk",
+                tier=SourceTier.C,
+                published_at=NOW,
+                url="https://example.invalid/n",
+            )
+        ]
+    )
+    allowed = allowed_values(pack)
+    claim = next(c for c in extract_claims("매출 46,700") if c.is_numeric)
+
+    key = find_supporting_key(claim, allowed)
+    assert key is not None
+    assert not key.startswith("news:")

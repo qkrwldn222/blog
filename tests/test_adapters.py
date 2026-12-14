@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -16,11 +16,13 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
+from market_blog.domain.enums import SourceTier
 from market_blog.providers import (
     Capability,
     HttpClient,
     MemoryCache,
     ProviderAuthError,
+    ProviderDataError,
     ProviderRateLimitError,
 )
 from market_blog.providers.codes import (
@@ -28,7 +30,14 @@ from market_blog.providers.codes import (
     StaticCodeResolver,
     require_code,
 )
-from market_blog.providers.dart import DartProvider, _parse_amount, _parse_kst_date, _period_end
+from market_blog.providers.coingecko import CoinGeckoProvider
+from market_blog.providers.dart import (
+    DartProvider,
+    _parse_amount,
+    _parse_kst_date,
+    _period_end,
+)
+from market_blog.providers.finnhub import FinnhubProvider
 from market_blog.providers.fred import FredProvider
 from market_blog.providers.sec import SecProvider, _unzip_columns
 from market_blog.providers.upbit import UpbitProvider
@@ -442,28 +451,45 @@ def test_require_code_error_is_actionable():
 
 
 def test_registry_registers_all_adapters(monkeypatch):
-    """키가 모두 있으면 4개 Adapter 가 붙고 Capability 라우팅이 된다."""
+    """키가 모두 있으면 Adapter 가 전부 붙고 Capability 라우팅이 된다."""
     from market_blog.config import load_config
     from market_blog.providers.registry import build_registry
 
     monkeypatch.setattr("market_blog.providers.registry.resolve_secret", lambda name: "test-value")
     registry = build_registry(load_config(), resolver=CODES)
 
-    assert {p.name for p in registry.all()} == {"upbit", "fred", "sec", "dart"}
+    assert {p.name for p in registry.all()} == {
+        "upbit",
+        "fred",
+        "sec",
+        "dart",
+        "coingecko",
+        "finnhub",
+    }
     assert {p.name for p in registry.for_capability(Capability.DISCLOSURE)} == {"sec", "dart"}
-    assert {p.name for p in registry.for_capability(Capability.MACRO)} == {"fred"}
-    assert {p.name for p in registry.for_capability(Capability.QUOTE)} == {"upbit"}
+    # 같은 Capability 에 여러 Provider 가 붙는다 — 자산에 따라 try_each 가 고른다.
+    assert {p.name for p in registry.for_capability(Capability.MACRO)} == {"fred", "coingecko"}
+    assert {p.name for p in registry.for_capability(Capability.QUOTE)} == {
+        "upbit",
+        "coingecko",
+        "finnhub",
+    }
+    # 뉴스는 Finnhub 만 준다 — 매체별 Tier 를 싣는 유일한 경로다.
+    assert {p.name for p in registry.for_capability(Capability.NEWS)} == {"finnhub"}
     registry.close()
 
 
 def test_registry_skips_providers_without_keys(monkeypatch):
-    """키 없는 Provider 는 조용히 빠진다 — upbit 만 인증이 필요 없다."""
+    """키가 필요한 Provider 는 조용히 빠진다.
+
+    upbit(거래소 공개 API)과 coingecko(무료 플랜)만 인증이 필요 없다.
+    """
     from market_blog.config import load_config
     from market_blog.providers.registry import build_registry
 
     monkeypatch.setattr("market_blog.providers.registry.resolve_secret", lambda name: None)
     registry = build_registry(load_config())
-    assert {p.name for p in registry.all()} == {"upbit"}
+    assert {p.name for p in registry.all()} == {"upbit", "coingecko"}
     registry.close()
 
 
@@ -500,3 +526,288 @@ def test_upbit_live_quote():
     assert quote.price > 0
     assert quote.currency == "KRW"
     provider.close()
+
+
+def test_sec_prefers_current_balance_over_prior_comparative(sec: SecProvider):
+    """시점 값(현금 등)은 fy/fp 가 **보고서 기간**이지 잔액 기준일이 아니다.
+
+    같은 10-Q 안에 현재 잔액과 전기 비교값이 함께 들어 있고, 둘 다 같은
+    fy/fp/filed 를 갖는다. filed 만 비교하면 무승부가 되어 전기 비교값을
+    현재값으로 잘못 채택한다 — 실제 NVDA 데이터에서 Q1·Q2 현금이 같은
+    (틀린) 값으로 나왔다.
+    """
+    facts = sec.financials("NASDAQ:NVDA", periods=4)
+    cash = next(f for f in facts if f.predicate == "cash" and f.period_label == "2026-Q2")
+
+    assert cash.value_num == 15200000000.0  # end=2026-07-27 (현재 잔액)
+    assert cash.value_num != 10605000000.0  # end=2026-01-25 (전기 비교값)
+
+
+def test_sec_falls_back_when_preferred_tag_has_only_old_data(sec: SecProvider):
+    """회사가 도중에 XBRL 태그를 바꾸면 옛 태그에 과거 데이터만 남는다.
+
+    선호 태그가 '존재한다'고 거기서 멈추면 현재 매출이 통째로 빠진 실적 기사가 나온다.
+    (실제 NVDA: RevenueFromContractWith... 는 2022년까지, 이후는 Revenues)
+    """
+    facts = sec.financials("NASDAQ:NVDA", periods=4)
+    revenue = {f.period_label: f.value_num for f in facts if f.predicate == "revenue"}
+
+    assert revenue.get("2026-Q2") == 46700000000.0
+    assert revenue.get("2026-Q1") == 44100000000.0
+
+
+@pytest.fixture
+def dart_half() -> DartProvider:
+    """반기보고서 응답 — 계정명이 사업보고서와 다르다."""
+    return DartProvider(
+        client(
+            {
+                "/list.json": load("dart", "list_005930.json"),
+                "/fnlttSinglAcntAll.json": load("dart", "fnltt_005930_half.json"),
+            },
+            "dart",
+        ),
+        api_key="test-key",
+        resolver=CODES,
+    )
+
+
+def test_dart_reads_period_specific_account_names(dart_half: DartProvider):
+    """계정명은 보고서 종류마다 바뀐다 — 사업=당기, 반기=반기, 분기=분기.
+
+    연간 명칭만 매핑하면 분기 순이익이 통째로 빠지는데,
+    매출·영업이익은 정상이라 스캔은 성공으로 보인다.
+    """
+    values = {f.predicate: f.value_num for f in dart_half.financials("KRX:005930", periods=1)}
+
+    assert values["net_income"] == 71624461000000.0  # "반기순이익"
+    assert values["eps"] == 10849.0  # "기본주당반기순이익"
+    assert values["gross_profit"] == 119300711000000.0  # "매출총이익"
+
+
+def test_dart_does_not_confuse_similar_account_names(dart_half: DartProvider):
+    """부분 일치로 매칭하면 다른 값을 순이익으로 쓴다."""
+    values = {f.predicate: f.value_num for f in dart_half.financials("KRX:005930", periods=1)}
+
+    assert values["net_income"] != 70000000000000.0  # 지배회사지분 (지배주주분)
+    assert values["net_income"] != 95000000000000.0  # 법인세비용차감전순이익 (세전)
+    assert values["eps"] != 10000.0  # 희석주당반기순이익 (희석)
+    assert values["cash"] != 99999999999999.0  # 반기말 현금 (현금흐름표)
+
+
+def test_dart_prefers_income_statement_over_equity_statement(dart_half: DartProvider):
+    """같은 계정명이 여러 표에 실린다.
+
+    자본변동표의 "반기순이익"은 자본 구성요소별로 나뉘어 있어 값이 다르다.
+    파일 순서상 자본변동표 행이 먼저 나와도 손익계산서를 써야 한다.
+    """
+    values = {f.predicate: f.value_num for f in dart_half.financials("KRX:005930", periods=1)}
+
+    assert values["net_income"] != 12000000000000.0  # 자본변동표 행
+
+
+# =====================================================================
+# CoinGecko — 글로벌 집계 (Tier A)
+# =====================================================================
+
+
+@pytest.fixture
+def coingecko() -> CoinGeckoProvider:
+    return CoinGeckoProvider(
+        client(
+            {
+                "/simple/price": load("coingecko", "simple_price_btc.json"),
+                "/coins/bitcoin/ohlc": load("coingecko", "ohlc_btc.json"),
+                "/coins/bitcoin/market_chart": load("coingecko", "market_chart_btc.json"),
+                "/global": load("coingecko", "global.json"),
+            },
+            "coingecko",
+        ),
+        resolver=CODES,
+    )
+
+
+def test_coingecko_is_not_a_primary_source(coingecko: CoinGeckoProvider):
+    """집계 데이터는 거래소 원장이 아니다.
+
+    Tier S 로 올리면 시세만 있는 글이 1차 출처 1건으로 통과하는 규칙을 우회한다.
+    """
+    assert coingecko.default_tier is SourceTier.A
+    assert coingecko.quote("CRYPTO:BTC").source_tier is SourceTier.A
+
+
+def test_coingecko_change_rate_is_converted_from_percent(coingecko: CoinGeckoProvider):
+    """24시간 등락률이 **퍼센트**로 온다 (2.52 == +2.52%). 내부 표현은 비율이다."""
+    quote = coingecko.quote("CRYPTO:BTC")
+    assert quote.change_rate == pytest.approx(0.025203145)
+
+
+def test_coingecko_volume_is_trade_value_not_coin_count(coingecko: CoinGeckoProvider):
+    """USD 거래대금이다 — 코인 수량(volume)이 아니다."""
+    quote = coingecko.quote("CRYPTO:BTC")
+    assert quote.volume is None
+    assert quote.value == Decimal("24618229097.68539")
+
+
+def test_coingecko_aggregates_four_hour_bars_into_daily(coingecko: CoinGeckoProvider):
+    """무료 플랜은 일봉을 주지 않는다 — 4시간봉을 UTC 날짜로 합친다."""
+    candles = coingecko.candles("CRYPTO:BTC")
+    first = candles[0]
+
+    assert len(candles) == 2  # 4시간봉 6개 → 일봉 2개
+    assert first.open == Decimal("100.0")  # 그날 첫 봉의 시가
+    assert first.high == Decimal("130.0")  # 그날 최고가
+    assert first.low == Decimal("90.0")  # 그날 최저가
+    assert first.close == Decimal("99.5")  # 마지막 봉의 종가
+
+
+def test_coingecko_candles_are_ascending_and_carry_value(coingecko: CoinGeckoProvider):
+    candles = coingecko.candles("CRYPTO:BTC")
+
+    assert [c.timestamp for c in candles] == sorted(c.timestamp for c in candles)
+    assert candles[0].value == Decimal("111.0")
+    assert all(c.interval == "1d" for c in candles)
+
+
+def test_coingecko_days_parameter_snaps_to_allowed_values():
+    """임의 값을 넣으면 HTTP 400 이다 — 허용 목록에서 고른다."""
+    from market_blog.providers.coingecko import ALLOWED_OHLC_DAYS, _requested_days
+
+    now = datetime(2026, 9, 21, tzinfo=UTC)
+    for span in (1, 3, 8, 20, 45, 400):
+        days = _requested_days(now - timedelta(days=span), now)
+        assert days in ALLOWED_OHLC_DAYS
+
+
+def test_coingecko_never_requests_four_day_bars():
+    """31일 이상은 4일봉이라 일봉을 만들 수 없다."""
+    from market_blog.providers.coingecko import MAX_OHLC_DAYS, _requested_days
+
+    now = datetime(2026, 9, 21, tzinfo=UTC)
+    assert _requested_days(now - timedelta(days=365), now) == MAX_OHLC_DAYS
+    assert MAX_OHLC_DAYS == 30
+
+
+def test_coingecko_dominance_series(coingecko: CoinGeckoProvider):
+    points = coingecko.series("BTC_DOMINANCE")
+
+    assert len(points) == 1  # /global 은 현재 값 하나만 준다 — 과거를 지어내지 않는다
+    assert points[0].value == Decimal("58.134288483036634")
+    assert points[0].unit == "percent"
+
+
+def test_coingecko_unknown_series_is_unsupported(coingecko: CoinGeckoProvider):
+    with pytest.raises(AssetNotSupportedError):
+        coingecko.series("NO_SUCH_SERIES")
+
+
+def test_coingecko_rejects_unknown_coin_instead_of_guessing(coingecko: CoinGeckoProvider):
+    """심볼을 그대로 id 로 넘기면 엉뚱한 토큰이 조회된다."""
+    with pytest.raises(AssetNotSupportedError):
+        coingecko.quote("CRYPTO:NOSUCHCOIN")
+    with pytest.raises(AssetNotSupportedError):
+        coingecko.quote("NASDAQ:NVDA")
+
+
+# =====================================================================
+# Finnhub — 미국 시세 + 종목 뉴스 (Tier A)
+# =====================================================================
+
+
+def finnhub_provider(quote_file: str = "quote_nvda.json") -> FinnhubProvider:
+    from market_blog.config import load_config
+
+    return FinnhubProvider(
+        client(
+            {
+                "/quote": load("finnhub", quote_file),
+                "/company-news": load("finnhub", "company_news_nvda.json"),
+            },
+            "finnhub",
+        ),
+        api_key="test-key",
+        resolver=CODES,
+        config=load_config(),
+    )
+
+
+def test_finnhub_does_not_advertise_candles():
+    """무료 플랜에서 /stock/candle 은 403 이다.
+
+    Capability 를 선언하지 않아야 Scanner 가 조용히 건너뛴다.
+    """
+    provider = finnhub_provider()
+
+    assert not provider.supports(Capability.CANDLES)
+    assert provider.supports(Capability.QUOTE)
+    assert provider.supports(Capability.NEWS)
+
+
+def test_finnhub_is_not_a_primary_source():
+    """거래소가 아니라 시세 재배포 벤더다."""
+    assert finnhub_provider().quote("NASDAQ:NVDA").source_tier is SourceTier.A
+
+
+def test_finnhub_change_rate_is_converted_from_percent():
+    """dp 가 퍼센트로 온다 (1.3358 == +1.34%)."""
+    quote = finnhub_provider().quote("NASDAQ:NVDA")
+
+    assert quote.change_rate == pytest.approx(0.013358)
+    assert quote.price == Decimal("222.27")
+    assert quote.previous_close == Decimal("219.34")
+
+
+def test_finnhub_unknown_ticker_returns_zeros_not_an_error():
+    """없는 티커도 HTTP 200 이다 — 값이 전부 0 이라 직접 걸러야 한다.
+
+    이걸 놓치면 가격 0 짜리 시세가 DB 에 들어간다.
+    """
+    provider = finnhub_provider("quote_unknown.json")
+
+    with pytest.raises(ProviderDataError):
+        provider.quote("NASDAQ:NVDA")
+
+
+def test_finnhub_rejects_non_us_assets_before_calling():
+    """미국 외 종목은 403 이다 — 장애로 오인하지 않도록 미리 거른다."""
+    provider = finnhub_provider()
+
+    for asset_id in ("KRX:005930", "CRYPTO:BTC"):
+        with pytest.raises(AssetNotSupportedError):
+            provider.quote(asset_id)
+
+
+def test_finnhub_news_uses_per_publisher_tier():
+    """Provider 기본 등급을 쓰면 개인 블로그가 Reuters 와 같은 취급을 받는다."""
+    items = finnhub_provider().news("NASDAQ:NVDA", limit=10)
+    by_publisher = {n.publisher: n.source_tier for n in items}
+
+    assert by_publisher["Reuters"] is SourceTier.A
+    assert by_publisher["CNBC"] is SourceTier.B
+    assert by_publisher["Yahoo"] is SourceTier.C  # 매핑에 없으면 올려잡지 않는다
+
+
+def test_finnhub_news_is_newest_first_and_drops_broken_rows():
+    items = finnhub_provider().news("NASDAQ:NVDA", limit=10)
+
+    assert [n.published_at for n in items] == sorted((n.published_at for n in items), reverse=True)
+    # 제목이 빈 항목은 버린다
+    assert all(n.title for n in items)
+    assert len(items) == 3
+
+
+def test_finnhub_news_respects_limit():
+    assert len(finnhub_provider().news("NASDAQ:NVDA", limit=2)) == 2
+
+
+def test_providers_declare_which_markets_they_cover():
+    """상위 계층이 이름으로 판정하면 Provider 추가 때마다 그 목록을 고쳐야 한다.
+
+    실제로 doctor 가 `{"us": {"kis"}}` 를 들고 있어, Finnhub 이 붙은 뒤에도
+    "미국 시세 Provider 없음" 으로 보고했다.
+    """
+    from market_blog.domain.enums import Market
+
+    assert Market.US in finnhub_provider().covered_markets
+    assert Market.CRYPTO not in finnhub_provider().covered_markets
+    assert Market.CRYPTO in UpbitProvider(client({}, "upbit")).covered_markets

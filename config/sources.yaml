@@ -27,17 +27,32 @@ providers:
     timeout_sec: 10
 
   kis:
-    enabled: false                # 서비스 신청 후 활성화
+    enabled: false                # 서비스 신청 후 true 로 바꾼다
     base_url: "https://openapi.koreainvestment.com:9443"
+    # 모의투자는 https://openapivts.koreainvestment.com:29443
     app_key_env: KIS_APP_KEY
     app_secret_env: KIS_APP_SECRET
+    rate_limit_per_second: 15     # 실전 기준. 모의투자는 더 낮다
+    timeout_sec: 15
+    # 발급받은 토큰을 재사용한다 (유효기간 24시간).
+    # 매 요청마다 재발급하면 호출 한도를 그것만으로 소진한다.
+    token_cache: "data/cache/kis_token.json"
+
+  finnhub:
+    enabled: true
+    base_url: "https://finnhub.io/api/v1"
+    api_key_env: FINNHUB_API_KEY
+    # 무료 플랜은 분당 60회. 과거 캔들(/stock/candle)은 유료라 쓰지 않는다.
+    rate_limit_per_minute: 55
     timeout_sec: 15
 
   crypto_global:
-    enabled: false
+    enabled: true
     kind: coingecko_compatible
     base_url: "https://api.coingecko.com/api/v3"
     api_key_env: CRYPTO_PROVIDER_API_KEY
+    # 무료 플랜은 분당 5~15회다. 넘기면 429 로 막힌다.
+    rate_limit_per_minute: 8
     timeout_sec: 15
 
 # 재시도 / 캐시

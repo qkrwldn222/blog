@@ -38,11 +38,26 @@ DATE_PATTERN = re.compile(r"\d{4}-\d{2}-\d{2}|\d{4}년\s*\d{1,2}월(?:\s*\d{1,2}
 # 검증 대상 수치. 순서가 중요하다 — 앞의 패턴이 먼저 먹는다.
 # 주의: 교대는 앞에서부터 매칭되므로 **긴 단위를 먼저** 둔다.
 # `%` 를 앞에 두면 "1.9%p" 가 "1.9%" 로 읽혀 %p 와 % 가 섞인다.
+# 숫자는 **반드시 숫자로 시작**해야 한다. `[\d,]+` 로 쓰면 쉼표 하나만으로도
+# 매칭되어 "숫자가 없어, 원인을" 의 ", 원" 이 금액으로 읽힌다 (값은 None 이 되고
+# 근거를 못 찾아 UNSOURCED_NUMBER 로 멀쩡한 글이 반려된다).
+_DIGITS = r"\d[\d,]*(?:\.\d+)?"
+
 _PERCENT = re.compile(r"([-+]?\d+(?:\.\d+)?)\s*(%p|%P|퍼센트포인트|pp|%|퍼센트)")
-_MONEY_KR = re.compile(r"([\d,]+(?:\.\d+)?)\s*(조|억|만)?\s*(원|달러)")
-_MONEY_SYMBOL = re.compile(r"([$₩€¥])\s*([\d,]+(?:\.\d+)?)")
-_KOREAN_UNIT = re.compile(r"([\d,]+(?:\.\d+)?)\s*(조|억|만)(?![가-힣])")
-_MULTIPLE = re.compile(r"([\d,]+(?:\.\d+)?)\s*배")
+# **복합 단위**: "2조 7,870억 달러" 는 한국어에서 자연스러운 표기다.
+# 이걸 따로 읽지 않으면 "2조" 와 "7,870억" 으로 쪼개져 둘 다 검증에 실패한다.
+# 큰 단위가 앞에 와야 한다 — "7,870억 2조" 는 말이 안 된다.
+_MONEY_COMPOUND = re.compile(
+    rf"({_DIGITS})\s*(조|억)\s*({_DIGITS})\s*(억|만)\s*(원|달러)?"
+)
+_MONEY_KR = re.compile(rf"({_DIGITS})\s*(조|억|만)?\s*(원|달러)")
+# 영어권 축약 단위. **뉴스 제목에 흔하다** ("$58K", "$1.2M").
+# 이걸 못 읽으면 인용 수치가 58 로 잡혀 검증이 어긋난다.
+ENGLISH_UNIT_MULTIPLIER = {"k": 1_000, "m": 1_000_000, "b": 1_000_000_000}
+
+_MONEY_SYMBOL = re.compile(rf"([$₩€¥])\s*({_DIGITS})\s*([KkMmBb])?(?![A-Za-z0-9])")
+_KOREAN_UNIT = re.compile(rf"({_DIGITS})\s*(조|억|만)(?![가-힣])")
+_MULTIPLE = re.compile(rf"({_DIGITS})\s*배")
 _BIG_NUMBER = re.compile(r"(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+\.\d+)")
 
 
@@ -117,7 +132,27 @@ def extract_claims(text: str) -> list[NumericClaim]:
             )
         )
 
-    # 3. 금액
+    # 3. 금액 — 복합 단위를 먼저 가져간다 (안 그러면 조각으로 쪼개진다)
+    for match in _MONEY_COMPOUND.finditer(text):
+        major = UNIT_MULTIPLIER.get(match.group(2))
+        minor = UNIT_MULTIPLIER.get(match.group(4))
+        if major is None or minor is None or minor >= major:
+            continue
+        head, tail = _to_float(match.group(1)), _to_float(match.group(3))
+        if head is None or tail is None:
+            continue
+        if not take(*match.span()):
+            continue
+        total = head * major + tail * minor
+        claims.append(
+            NumericClaim(
+                raw=match.group(0),
+                kind=ClaimKind.MONEY,
+                value=total,
+                candidates=_unique(total),
+            )
+        )
+
     for match in _MONEY_KR.finditer(text):
         if not take(*match.span()):
             continue
@@ -135,9 +170,14 @@ def extract_claims(text: str) -> list[NumericClaim]:
         if not take(*match.span()):
             continue
         number = _to_float(match.group(2))
+        scaled = _scale_english(number, match.group(3))
         claims.append(
             NumericClaim(
-                raw=match.group(0), kind=ClaimKind.MONEY, value=number, candidates=_unique(number)
+                raw=match.group(0),
+                kind=ClaimKind.MONEY,
+                value=scaled,
+                # "$58K" 를 58,000 으로도 58 로도 쓸 수 있다.
+                candidates=_unique(scaled, number),
             )
         )
     for match in _KOREAN_UNIT.finditer(text):
@@ -217,6 +257,13 @@ def _scale(number: float | None, unit: str | None) -> float | None:
     if number is None:
         return None
     return number * UNIT_MULTIPLIER[unit] if unit in UNIT_MULTIPLIER else number
+
+
+def _scale_english(number: float | None, unit: str | None) -> float | None:
+    if number is None:
+        return None
+    multiplier = ENGLISH_UNIT_MULTIPLIER.get((unit or "").lower())
+    return number * multiplier if multiplier else number
 
 
 def _unique(*values: float | None) -> tuple[float, ...]:

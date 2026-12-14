@@ -61,9 +61,36 @@ class ArticleStatus(StrEnum):
     RESEARCHING = "RESEARCHING"
     DRAFT = "DRAFT"
     REVIEW = "REVIEW"
+    # 사람이 봐야 하는 글. **자동으로 건너뛰지 않는다** (설계서 §123).
+    HUMAN_REVIEW_REQUIRED = "HUMAN_REVIEW_REQUIRED"
     READY = "READY"
     REJECTED = "REJECTED"
     PUBLISHED = "PUBLISHED"
+
+
+class SourceKind(StrEnum):
+    """이 출처가 무엇인가.
+
+    뉴스는 **주장**이고 공시·시세는 **관측**이다. 섞어서 보관하면
+    "이 수치가 어디서 왔나" 를 되짚을 때 구분이 안 된다.
+    """
+
+    NEWS = "NEWS"
+    FILING = "FILING"
+    FINANCIAL = "FINANCIAL"
+    MARKET = "MARKET"
+    MACRO = "MACRO"
+    OTHER = "OTHER"
+
+
+class Platform(StrEnum):
+    """발행 플랫폼 (설계서 §103·§118).
+
+    사실은 공유하고 서사만 분리한다 — 같은 Article 에서 플랫폼별 본문이 나온다.
+    """
+
+    NAVER = "NAVER"
+    TISTORY = "TISTORY"
 
 
 class SourceTier(StrEnum):

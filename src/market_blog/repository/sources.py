@@ -7,7 +7,7 @@ from datetime import datetime
 
 from sqlalchemy import select
 
-from market_blog.domain.enums import SourceTier
+from market_blog.domain.enums import SourceKind, SourceTier
 from market_blog.domain.fact import Fact
 from market_blog.domain.source import Source
 from market_blog.repository.base import BaseRepository
@@ -27,6 +27,19 @@ class SourceRepository(BaseRepository[Source]):
         """같은 내용이 이미 있으면 그것을 반환한다 (중복 적재 방지)."""
         existing = self.get_by_hash(source.hash)
         return existing if existing is not None else self.add(source)
+
+    def news_for(
+        self, subject_id: str, *, since: datetime | None = None, limit: int = 20
+    ) -> list[Source]:
+        """이 자산의 최근 뉴스. 최신순."""
+        stmt = select(Source).where(
+            Source.kind == SourceKind.NEWS, Source.subject_id == subject_id
+        )
+        if since is not None:
+            stmt = stmt.where(Source.published_at >= since)
+        return list(
+            self.session.scalars(stmt.order_by(Source.published_at.desc()).limit(limit))
+        )
 
     def by_tier(self, minimum: SourceTier) -> list[Source]:
         allowed = [t for t in SourceTier if t.at_least(minimum)]

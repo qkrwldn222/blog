@@ -8,11 +8,14 @@ LLM 이 규칙을 지켰다고 말하는 것을 믿지 않는다. 규칙 기반�
 from __future__ import annotations
 
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 
 from market_blog.config import AppConfig, get_config
+from market_blog.intelligence.hooks import assertive_hook, uses_hook_word
 from market_blog.llm.schemas import ArticleDraft, Comment
+from market_blog.writing.claims import extract_claims
 
 # 어떤 경우에도 허용하지 않는 표현 (config 와 별개로 코드에 박아 둔다).
 HARD_BANNED = (
@@ -34,13 +37,29 @@ CAUSAL_PATTERNS = (
 )
 
 # 미래 가격 예측
+# **독자는 우리 파이프라인 사정을 알 바가 아니다.**
+#
+#   ❌ "현재 수집 범위 밖이다"  "별도 데이터가 필요하다"  "매출 수치를 확보하지 못했다"
+#   ✅ "회사는 가이던스를 제시하지 않았다"  "원인은 단정할 수 없다"
+#
+# 위는 우리 사정이고 아래는 시장 사실이다. 앞의 것만 막는다 —
+# 인식의 한계를 밝히는 문장(§Writer 규칙 2·10)까지 막으면 글이 단정적으로 변한다.
+PIPELINE_LEAK_PATTERNS = (
+    re.compile(r"확보하지\s*(못|않)"),
+    re.compile(r"수집(된)?\s*(범위|자료|데이터)"),
+    re.compile(r"별도\s*(의\s*)?(데이터|자료)가\s*필요"),
+    re.compile(r"데이터가\s*부족"),
+)
+
 FORECAST_PATTERNS = (
     re.compile(r"(오를|내릴|상승할|하락할)\s*(것이다|것으로 보인다|전망이다|예정이다)"),
     re.compile(r"(무조건|반드시|확실히)\s*(오른다|오를|상승)"),
 )
 
 # 수치로 볼 만한 표기 (설계서 §36 의 Hallucination Guard 정규식)
-NUMBER_PATTERN = re.compile(r"[-+]?\d+(?:\.\d+)?%|\$[\d,.]+|₩[\d,.]+|\d+억|\d+조|\d[\d,]{2,}")
+# 수치 판정은 **claims.py 하나만** 쓴다.
+# 여기서 따로 정규식을 두면 Fact Checker 와 판정이 갈린다 — 실제로
+# `\d[\d,]{2,}` 가 "Form 144" 의 144 를 수치로 읽어 멀쩡한 섹션을 반려했다.
 
 
 class ViolationKind(StrEnum):
@@ -54,6 +73,10 @@ class ViolationKind(StrEnum):
     UNKNOWN_HEADING = "UNKNOWN_HEADING"
     DUPLICATE_PHRASING = "DUPLICATE_PHRASING"
     UNSOURCED_NUMBER = "UNSOURCED_NUMBER"
+    # 근거 없이 "신고가/전고점" 을 제목에 쓴 경우 (설계서 §121 LOW_VALUE_CONTENT)
+    UNSUPPORTED_HOOK = "UNSUPPORTED_HOOK"
+    # 우리 수집 사정이 본문에 새어 나온 경우
+    PIPELINE_LEAK = "PIPELINE_LEAK"
 
 
 @dataclass(frozen=True)
@@ -94,9 +117,19 @@ class Reviewer:
 
     # --- 본문 ---
 
-    def review_draft(self, draft: ArticleDraft, known_fact_ids: set[str]) -> list[Violation]:
+    def review_draft(
+        self,
+        draft: ArticleDraft,
+        known_fact_ids: set[str],
+        *,
+        allowed_hooks: Sequence[str] = (),
+    ) -> list[Violation]:
         violations: list[Violation] = []
         violations += self.check_text(draft.title, where="title")
+        # 후킹은 제목·요약에서만 검사한다. 본문에 반복해 박는 것은
+        # §122 가 막는 키워드 반복이라 애초에 권장하지 않는다.
+        violations += self.check_hooks(draft.title, allowed_hooks, where="title")
+        violations += self.check_hooks(draft.summary, allowed_hooks, where="summary")
 
         for section in draft.sections:
             where = section.heading
@@ -111,7 +144,12 @@ class Reviewer:
                     )
                 )
             # 수치가 있는데 근거가 없는 섹션은 Fact Checker(Step 10) 전에 미리 잡는다.
-            if NUMBER_PATTERN.search(section.body) and not section.fact_ids:
+            #
+            # **팩에 Fact 가 하나도 없으면 이 검사는 의미가 없다.** 시세·거시 기반 글
+            # (CRYPTO_UPDATE 등)의 숫자는 Fact 행이 아니라 current_market·macro·
+            # price_levels 에서 온다 — 인용할 fact_id 자체가 존재하지 않는다.
+            # 그 경우 검증은 Fact Checker 가 맡는다.
+            if known_fact_ids and _has_numeric_claim(section.body) and not section.fact_ids:
                 violations.append(
                     Violation(
                         ViolationKind.UNSOURCED_NUMBER,
@@ -243,10 +281,57 @@ class Reviewer:
                 )
                 break
 
+        for regex in PIPELINE_LEAK_PATTERNS:
+            match = regex.search(text)
+            if match:
+                violations.append(
+                    Violation(
+                        ViolationKind.PIPELINE_LEAK,
+                        f"우리 수집 사정을 본문에 쓰고 있다: {match.group(0)!r} "
+                        "— 독자가 알 바가 아니다",
+                        where,
+                    )
+                )
+                break
+
+        # "신고가 갈 수 있을까?"(질문)는 허용하고 "신고가 간다"(단정)만 막는다.
+        assertive = assertive_hook(text)
+        if assertive:
+            violations.append(
+                Violation(
+                    ViolationKind.PRICE_FORECAST,
+                    f"고점 도달을 단정하고 있다: {assertive!r} — 질문형으로 쓴다",
+                    where,
+                )
+            )
+
         return violations
+
+    def check_hooks(
+        self, text: str, allowed_hooks: Sequence[str], where: str = ""
+    ) -> list[Violation]:
+        """후킹 표현에 근거가 있는지 본다.
+
+        전고점이 얼마인지 모르면서 "전고점 도달할 수 있을까" 를 쓰면
+        독자에게 줄 답이 없다 — 그게 낚시다.
+        """
+        if not uses_hook_word(text) or allowed_hooks:
+            return []
+        return [
+            Violation(
+                ViolationKind.UNSUPPORTED_HOOK,
+                "고점 근거가 팩에 없는데 신고가/전고점을 쓰고 있다",
+                where,
+            )
+        ]
 
 
 def _opening(text: str) -> str:
     """같은 표현 반복 판정용 — 앞부분을 정규화해서 비교한다."""
     cleaned = re.sub(r"[^0-9a-z가-힣\s]", " ", text.lower())
     return " ".join(cleaned.split()[:3])
+
+
+def _has_numeric_claim(text: str) -> bool:
+    """검증 대상 수치가 있는가. 기간·날짜는 수치로 세지 않는다."""
+    return any(claim.is_numeric for claim in extract_claims(text))

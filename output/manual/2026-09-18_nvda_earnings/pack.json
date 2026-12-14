@@ -1,0 +1,874 @@
+{
+  "topic": {
+    "title": "NVIDIA 10-Q",
+    "article_type": "EARNINGS",
+    "score": 72.0,
+    "score_breakdown": {
+      "importance": 0.9,
+      "freshness": 0.599,
+      "price_reaction": 0.0,
+      "search_potential": 1.0,
+      "source_quality": 1.0,
+      "novelty": 1.0,
+      "data_completeness": 0.5
+    },
+    "duplicate_decision": "NEW",
+    "event_key": "b8d49897e0d2c37759f1dff16e9fdd15"
+  },
+  "asset": {
+    "id": "NASDAQ:NVDA",
+    "symbol": "NVDA",
+    "name": "NVIDIA",
+    "market": "US",
+    "asset_type": "STOCK",
+    "currency": "USD",
+    "sector": "Semiconductors"
+  },
+  "current_market": {
+    "is_stale": false
+  },
+  "events": [
+    {
+      "id": "evt_21d1981861fc4789",
+      "type": "EARNINGS",
+      "title": "NVIDIA 10-Q",
+      "event_at": "2026-08-26T20:36:00Z",
+      "importance": 0.9,
+      "metrics": {
+        "doc_type": "10-Q"
+      },
+      "source_ids": [
+        "src_d417a055d4924366"
+      ]
+    }
+  ],
+  "financial_changes": {
+    "period": "2027-Q2",
+    "period_label_ko": "2027년 2분기",
+    "qoq": [
+      {
+        "predicate": "revenue",
+        "label": "매출",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 96221000000.0,
+        "previous": 81615000000.0,
+        "change_pct": 0.17896220057587453,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_27794d1e57cf45e7",
+          "fact_1c3aa4ea112041d2"
+        ]
+      },
+      {
+        "predicate": "operating_income",
+        "label": "영업이익",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 63734000000.0,
+        "previous": 53536000000.0,
+        "change_pct": 0.19048864315600716,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_c6c8bf0d4a244a6e",
+          "fact_0f0d6ca0cb084dbf"
+        ]
+      },
+      {
+        "predicate": "net_income",
+        "label": "순이익",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 59688000000.0,
+        "previous": 58321000000.0,
+        "change_pct": 0.023439241439618664,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_9080865403444fc9",
+          "fact_ddf09cd77a2e442e"
+        ]
+      },
+      {
+        "predicate": "eps",
+        "label": "EPS",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 2.46,
+        "previous": 2.39,
+        "change_pct": 0.029288702928870224,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_7fb205af41ee4c78",
+          "fact_a0fab0485bcf4475"
+        ]
+      },
+      {
+        "predicate": "gross_profit",
+        "label": "매출총이익",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 72142000000.0,
+        "previous": 61157000000.0,
+        "change_pct": 0.17961966741337868,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_6c3218d6dabc4d67",
+          "fact_162c4a4653504d20"
+        ]
+      },
+      {
+        "predicate": "cash",
+        "label": "현금성자산",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 22443000000.0,
+        "previous": 13237000000.0,
+        "change_pct": 0.6954748054695172,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_ad88506615984726",
+          "fact_dc34f46849764400"
+        ]
+      },
+      {
+        "predicate": "operating_margin",
+        "label": "영업이익률",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 0.6623710000935347,
+        "previous": 0.6559578508852539,
+        "change_pp": 0.6413149208280733,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_c6c8bf0d4a244a6e",
+          "fact_27794d1e57cf45e7",
+          "fact_0f0d6ca0cb084dbf",
+          "fact_1c3aa4ea112041d2"
+        ]
+      },
+      {
+        "predicate": "gross_margin",
+        "label": "매출총이익률",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 0.7497531723844068,
+        "previous": 0.749335293757275,
+        "change_pp": 0.04178786271317181,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_6c3218d6dabc4d67",
+          "fact_27794d1e57cf45e7",
+          "fact_162c4a4653504d20",
+          "fact_1c3aa4ea112041d2"
+        ]
+      },
+      {
+        "predicate": "net_margin",
+        "label": "순이익률",
+        "comparison": "QoQ",
+        "current_period": "2027-Q2",
+        "previous_period": "2027-Q1",
+        "current": 0.6203219671381507,
+        "previous": 0.7145867793910433,
+        "change_pp": -9.426481225289262,
+        "direction": "DOWN",
+        "fact_ids": [
+          "fact_9080865403444fc9",
+          "fact_27794d1e57cf45e7",
+          "fact_ddf09cd77a2e442e",
+          "fact_1c3aa4ea112041d2"
+        ]
+      }
+    ],
+    "yoy": [
+      {
+        "predicate": "revenue",
+        "label": "매출",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 96221000000.0,
+        "previous": 46743000000.0,
+        "change_pct": 1.0585114348672529,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_27794d1e57cf45e7",
+          "fact_6185efde43444dc5"
+        ]
+      },
+      {
+        "predicate": "operating_income",
+        "label": "영업이익",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 63734000000.0,
+        "previous": 28440000000.0,
+        "change_pct": 1.240998593530239,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_c6c8bf0d4a244a6e",
+          "fact_ed0680662921459e"
+        ]
+      },
+      {
+        "predicate": "net_income",
+        "label": "순이익",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 59688000000.0,
+        "previous": 26422000000.0,
+        "change_pct": 1.2590265687684505,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_9080865403444fc9",
+          "fact_6d0f95d228224de5"
+        ]
+      },
+      {
+        "predicate": "eps",
+        "label": "EPS",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 2.46,
+        "previous": 1.08,
+        "change_pct": 1.2777777777777777,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_7fb205af41ee4c78",
+          "fact_667442e0c17142a1"
+        ]
+      },
+      {
+        "predicate": "gross_profit",
+        "label": "매출총이익",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 72142000000.0,
+        "previous": 33853000000.0,
+        "change_pct": 1.1310371311257497,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_6c3218d6dabc4d67",
+          "fact_16ff18df81f54f49"
+        ]
+      },
+      {
+        "predicate": "cash",
+        "label": "현금성자산",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 22443000000.0,
+        "previous": 11639000000.0,
+        "change_pct": 0.9282584414468597,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_ad88506615984726",
+          "fact_9f5b370ea084455a"
+        ]
+      },
+      {
+        "predicate": "operating_margin",
+        "label": "영업이익률",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 0.6623710000935347,
+        "previous": 0.6084333483088377,
+        "change_pp": 5.3937651784697005,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_c6c8bf0d4a244a6e",
+          "fact_27794d1e57cf45e7",
+          "fact_ed0680662921459e",
+          "fact_6185efde43444dc5"
+        ]
+      },
+      {
+        "predicate": "gross_margin",
+        "label": "매출총이익률",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 0.7497531723844068,
+        "previous": 0.724236784117408,
+        "change_pp": 2.5516388266998757,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_6c3218d6dabc4d67",
+          "fact_27794d1e57cf45e7",
+          "fact_16ff18df81f54f49",
+          "fact_6185efde43444dc5"
+        ]
+      },
+      {
+        "predicate": "net_margin",
+        "label": "순이익률",
+        "comparison": "YoY",
+        "current_period": "2027-Q2",
+        "previous_period": "2026-Q2",
+        "current": 0.6203219671381507,
+        "previous": 0.5652611086151937,
+        "change_pp": 5.506085852295694,
+        "direction": "UP",
+        "fact_ids": [
+          "fact_9080865403444fc9",
+          "fact_27794d1e57cf45e7",
+          "fact_6d0f95d228224de5",
+          "fact_6185efde43444dc5"
+        ]
+      }
+    ],
+    "major_changes": [
+      "EPS 전년 동기 대비 +127.8% (2027년 2분기)",
+      "순이익 전년 동기 대비 +125.9% (2027년 2분기)",
+      "영업이익 전년 동기 대비 +124.1% (2027년 2분기)",
+      "매출총이익 전년 동기 대비 +113.1% (2027년 2분기)",
+      "매출 전년 동기 대비 +105.9% (2027년 2분기)",
+      "현금성자산 전년 동기 대비 +92.8% (2027년 2분기)",
+      "현금성자산 전분기 대비 +69.5% (2027년 2분기)",
+      "영업이익 전분기 대비 +19.0% (2027년 2분기)",
+      "매출총이익 전분기 대비 +18.0% (2027년 2분기)",
+      "매출 전분기 대비 +17.9% (2027년 2분기)",
+      "순이익률 전분기 대비 -9.4%p (2027년 2분기)",
+      "순이익률 전년 동기 대비 +5.5%p (2027년 2분기)",
+      "영업이익률 전년 동기 대비 +5.4%p (2027년 2분기)",
+      "매출총이익률 전년 동기 대비 +2.6%p (2027년 2분기)"
+    ]
+  },
+  "price_reaction": {
+    "returns": {},
+    "statements": []
+  },
+  "positive_evidence": [
+    {
+      "text": "매출 전년 동기 대비 +105.9% (2027년 2분기)",
+      "fact_ids": [
+        "fact_27794d1e57cf45e7",
+        "fact_6185efde43444dc5"
+      ],
+      "predicate": "revenue"
+    },
+    {
+      "text": "영업이익 전년 동기 대비 +124.1% (2027년 2분기)",
+      "fact_ids": [
+        "fact_c6c8bf0d4a244a6e",
+        "fact_ed0680662921459e"
+      ],
+      "predicate": "operating_income"
+    },
+    {
+      "text": "순이익 전년 동기 대비 +125.9% (2027년 2분기)",
+      "fact_ids": [
+        "fact_9080865403444fc9",
+        "fact_6d0f95d228224de5"
+      ],
+      "predicate": "net_income"
+    },
+    {
+      "text": "EPS 전년 동기 대비 +127.8% (2027년 2분기)",
+      "fact_ids": [
+        "fact_7fb205af41ee4c78",
+        "fact_667442e0c17142a1"
+      ],
+      "predicate": "eps"
+    },
+    {
+      "text": "매출총이익 전년 동기 대비 +113.1% (2027년 2분기)",
+      "fact_ids": [
+        "fact_6c3218d6dabc4d67",
+        "fact_16ff18df81f54f49"
+      ],
+      "predicate": "gross_profit"
+    },
+    {
+      "text": "현금성자산 전년 동기 대비 +92.8% (2027년 2분기)",
+      "fact_ids": [
+        "fact_ad88506615984726",
+        "fact_9f5b370ea084455a"
+      ],
+      "predicate": "cash"
+    },
+    {
+      "text": "영업이익률 전년 동기 대비 +5.4%p (2027년 2분기)",
+      "fact_ids": [
+        "fact_c6c8bf0d4a244a6e",
+        "fact_27794d1e57cf45e7",
+        "fact_ed0680662921459e",
+        "fact_6185efde43444dc5"
+      ],
+      "predicate": "operating_margin"
+    },
+    {
+      "text": "매출총이익률 전년 동기 대비 +2.6%p (2027년 2분기)",
+      "fact_ids": [
+        "fact_6c3218d6dabc4d67",
+        "fact_27794d1e57cf45e7",
+        "fact_16ff18df81f54f49",
+        "fact_6185efde43444dc5"
+      ],
+      "predicate": "gross_margin"
+    },
+    {
+      "text": "순이익률 전년 동기 대비 +5.5%p (2027년 2분기)",
+      "fact_ids": [
+        "fact_9080865403444fc9",
+        "fact_27794d1e57cf45e7",
+        "fact_6d0f95d228224de5",
+        "fact_6185efde43444dc5"
+      ],
+      "predicate": "net_margin"
+    },
+    {
+      "text": "매출 전분기 대비 +17.9% (2027년 2분기)",
+      "fact_ids": [
+        "fact_27794d1e57cf45e7",
+        "fact_1c3aa4ea112041d2"
+      ],
+      "predicate": "revenue"
+    },
+    {
+      "text": "영업이익 전분기 대비 +19.0% (2027년 2분기)",
+      "fact_ids": [
+        "fact_c6c8bf0d4a244a6e",
+        "fact_0f0d6ca0cb084dbf"
+      ],
+      "predicate": "operating_income"
+    },
+    {
+      "text": "매출총이익 전분기 대비 +18.0% (2027년 2분기)",
+      "fact_ids": [
+        "fact_6c3218d6dabc4d67",
+        "fact_162c4a4653504d20"
+      ],
+      "predicate": "gross_profit"
+    },
+    {
+      "text": "현금성자산 전분기 대비 +69.5% (2027년 2분기)",
+      "fact_ids": [
+        "fact_ad88506615984726",
+        "fact_dc34f46849764400"
+      ],
+      "predicate": "cash"
+    }
+  ],
+  "negative_evidence": [
+    {
+      "text": "순이익률 전분기 대비 -9.4%p (2027년 2분기)",
+      "fact_ids": [
+        "fact_9080865403444fc9",
+        "fact_27794d1e57cf45e7",
+        "fact_ddf09cd77a2e442e",
+        "fact_1c3aa4ea112041d2"
+      ],
+      "predicate": "net_margin"
+    }
+  ],
+  "unknowns": [],
+  "macro_context": [],
+  "related_assets": [
+    {
+      "asset_id": "NASDAQ:AMD"
+    },
+    {
+      "asset_id": "NYSE:TSM"
+    },
+    {
+      "asset_id": "ETF:SOXX"
+    },
+    {
+      "asset_id": "INDEX:NDX"
+    },
+    {
+      "asset_id": "MACRO:DGS10"
+    }
+  ],
+  "previous_article_titles": [],
+  "facts": [
+    {
+      "id": "fact_c6c8bf0d4a244a6e",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "operating_income",
+      "value": "63734000000",
+      "value_num": 63734000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_3c94f28ffe9d46e2",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_9080865403444fc9",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "net_income",
+      "value": "59688000000",
+      "value_num": 59688000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_08a3d4752c4c44ac",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_7fb205af41ee4c78",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "eps",
+      "value": "2.46",
+      "value_num": 2.46,
+      "unit": "USD/shares",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_5c39aa0c04154e31",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_6c3218d6dabc4d67",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "gross_profit",
+      "value": "72142000000",
+      "value_num": 72142000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_d8d4b5e3a03d4707",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_ad88506615984726",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "cash",
+      "value": "22443000000",
+      "value_num": 22443000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_d12fdfc2822b4143",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_27794d1e57cf45e7",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "revenue",
+      "value": "96221000000",
+      "value_num": 96221000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q2",
+      "effective_at": "2026-07-26T00:00:00Z",
+      "source_id": "src_fc12edf204d9424e",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_0f0d6ca0cb084dbf",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "operating_income",
+      "value": "53536000000",
+      "value_num": 53536000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_113acb21a4974c5c",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_ddf09cd77a2e442e",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "net_income",
+      "value": "58321000000",
+      "value_num": 58321000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_31ebb57e86824624",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_a0fab0485bcf4475",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "eps",
+      "value": "2.39",
+      "value_num": 2.39,
+      "unit": "USD/shares",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_b08500f5e0cb4576",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_162c4a4653504d20",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "gross_profit",
+      "value": "61157000000",
+      "value_num": 61157000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_53eb348f49f04ab8",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_dc34f46849764400",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "cash",
+      "value": "13237000000",
+      "value_num": 13237000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_a9b71206e21e45af",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_1c3aa4ea112041d2",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "revenue",
+      "value": "81615000000",
+      "value_num": 81615000000.0,
+      "unit": "USD",
+      "period_label": "2027-Q1",
+      "effective_at": "2026-04-26T00:00:00Z",
+      "source_id": "src_41a8bbc0b86247c4",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_6185efde43444dc5",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "revenue",
+      "value": "46743000000",
+      "value_num": 46743000000.0,
+      "unit": "USD",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_4b5470824a7844b1",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_ed0680662921459e",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "operating_income",
+      "value": "28440000000",
+      "value_num": 28440000000.0,
+      "unit": "USD",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_d81b4a4ff8164fd6",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_6d0f95d228224de5",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "net_income",
+      "value": "26422000000",
+      "value_num": 26422000000.0,
+      "unit": "USD",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_e27f3ed639ee46be",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_667442e0c17142a1",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "eps",
+      "value": "1.08",
+      "value_num": 1.08,
+      "unit": "USD/shares",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_b2b44ebeed5a4fda",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_16ff18df81f54f49",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "gross_profit",
+      "value": "33853000000",
+      "value_num": 33853000000.0,
+      "unit": "USD",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_c9cc6590196f45a3",
+      "confidence": 1.0
+    },
+    {
+      "id": "fact_9f5b370ea084455a",
+      "subject": "NASDAQ:NVDA",
+      "predicate": "cash",
+      "value": "11639000000",
+      "value_num": 11639000000.0,
+      "unit": "USD",
+      "period_label": "2026-Q2",
+      "effective_at": "2025-07-27T00:00:00Z",
+      "source_id": "src_68c20d410d7849f3",
+      "confidence": 1.0
+    }
+  ],
+  "sources": [
+    {
+      "id": "src_3c94f28ffe9d46e2",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA operating_income 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_08a3d4752c4c44ac",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA net_income 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_5c39aa0c04154e31",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA eps 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_d8d4b5e3a03d4707",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA gross_profit 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_d12fdfc2822b4143",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA cash 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_fc12edf204d9424e",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA revenue 2027-Q2",
+      "tier": "S",
+      "published_at": "2026-07-26T00:00:00Z"
+    },
+    {
+      "id": "src_113acb21a4974c5c",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA operating_income 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_31ebb57e86824624",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA net_income 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_b08500f5e0cb4576",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA eps 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_53eb348f49f04ab8",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA gross_profit 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_a9b71206e21e45af",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA cash 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_41a8bbc0b86247c4",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000052/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA revenue 2027-Q1",
+      "tier": "S",
+      "published_at": "2026-04-26T00:00:00Z"
+    },
+    {
+      "id": "src_4b5470824a7844b1",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA revenue 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_d81b4a4ff8164fd6",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA operating_income 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_e27f3ed639ee46be",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA net_income 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_b2b44ebeed5a4fda",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA eps 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_c9cc6590196f45a3",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA gross_profit 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_68c20d410d7849f3",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581025000209/",
+      "publisher": "sec",
+      "title": "NASDAQ:NVDA cash 2026-Q2",
+      "tier": "S",
+      "published_at": "2025-07-27T00:00:00Z"
+    },
+    {
+      "id": "src_d417a055d4924366",
+      "url": "https://www.sec.gov/Archives/edgar/data/1045810/000104581026000075/nvda-20260726.htm",
+      "publisher": "SEC EDGAR",
+      "title": "10-Q",
+      "tier": "S",
+      "published_at": "2026-08-26T20:36:00Z"
+    }
+  ],
+  "data_as_of": "2026-09-18T01:38:24.188703Z",
+  "blocking_reasons": [],
+  "missing_data": []
+}

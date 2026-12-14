@@ -12,7 +12,7 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from enum import StrEnum
 
-from market_blog.domain.enums import SourceTier
+from market_blog.domain.enums import Market, SourceTier
 from market_blog.providers.dto import (
     CandleDTO,
     DisclosureDTO,
@@ -41,6 +41,10 @@ class Provider(ABC):
     capabilities: frozenset[Capability] = frozenset()
     # 이 Provider 가 만들어내는 Source 의 기본 신뢰 등급
     default_tier: SourceTier = SourceTier.C
+    # 이 Provider 가 다루는 시장. **Provider 가 직접 선언한다** —
+    # 상위 계층이 이름으로 판정하면(`{"us": {"kis"}}`) Provider 를 추가할 때마다
+    # 그 목록을 같이 고쳐야 하고, 잊으면 붙어 있는 Provider 를 "없음"으로 보고한다.
+    covered_markets: frozenset[Market] = frozenset()
 
     def supports(self, capability: Capability) -> bool:
         return capability in self.capabilities

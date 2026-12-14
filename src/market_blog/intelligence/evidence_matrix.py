@@ -95,8 +95,11 @@ def build_evidence_matrix(
     if reaction is not None and reaction.has_data:
         _add_price_evidence(matrix, reaction)
 
-    for missing in missing_data or []:
-        matrix.add_unknown(missing)
+    # **수집 한계는 unknowns 가 아니다.**
+    # "매출 수치를 확보하지 못했다" 는 우리 파이프라인 사정이지 시장 이야기가 아니다.
+    # unknowns 는 Writer 가 "확인이 필요하다" 로 본문에 쓰는 자리라,
+    # 여기에 넣으면 독자가 알 바 아닌 내부 사정이 글에 실린다.
+    # 부족한 항목은 `pack.missing_data` 로 따로 전달돼 운영자와 차단 판정만 본다.
 
     return matrix
 

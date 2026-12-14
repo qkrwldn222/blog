@@ -10,7 +10,7 @@ Article Type 은 대표 사건에서 정하고, 중복 판정이 UPDATE 면 WHAT
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from market_blog.domain.article import Article
 from market_blog.domain.asset import Asset
@@ -47,16 +47,44 @@ DEFAULT_LOOKBACK_DAYS = 3
 
 
 @dataclass
+@dataclass(frozen=True)
+class MarketState:
+    """사건이 아니라 **상태**로 만들어진 글감의 근거 (설계서 §16.6 CRYPTO_UPDATE).
+
+    "고점 대비 -1.4%" 는 사건이 아니다 — 아무 일도 일어나지 않았다.
+    그래도 독자에게는 읽을 이유가 있다. 그런 글을 위한 통로다.
+
+    `key` 가 중요하다. **상태가 바뀔 때만 새 글이다** — 같은 상태가 이어지는 동안에는
+    중복 판정에 걸려 다시 쓰지 않는다.
+    """
+
+    key: str
+    title: str
+    summary: str
+    importance: float
+    observed_at: datetime
+    # 시세 자체가 출처다 — 거래소가 1차 출처(Tier S).
+    # 이걸 들고 다니지 않으면 NO_PRIMARY_SOURCE 로 막힌다.
+    sources: list = field(default_factory=list)
+    # 상태 판정에 쓴 수치. data_completeness 가 이걸 본다.
+    metrics: dict = field(default_factory=dict)
+
+
+@dataclass
 class TopicCandidate:
     """아직 점수도 중복 판정도 안 된 글감."""
 
     asset: Asset
     events: list[Event]
     article_type: ArticleType
+    # 이벤트 없이 만들어진 상태 글감. events 가 비어 있을 때만 쓴다.
+    state: MarketState | None = None
 
     @property
-    def primary_event(self) -> Event:
-        """가장 중요한 사건이 글의 중심이 된다."""
+    def primary_event(self) -> Event | None:
+        """가장 중요한 사건이 글의 중심이 된다. 상태 글감에는 사건이 없다."""
+        if not self.events:
+            return None
         return max(self.events, key=lambda e: (e.importance_score, e.event_at))
 
     @property
@@ -68,17 +96,35 @@ class TopicCandidate:
         return self.asset.market
 
     @property
+    def is_state_topic(self) -> bool:
+        return not self.events and self.state is not None
+
+    @property
     def title(self) -> str:
-        return self.primary_event.title
+        event = self.primary_event
+        return event.title if event else self._state.title
 
     @property
     def event_key(self) -> str:
-        """같은 사건을 이미 다뤘는지 판정하는 키 (Article.topic_id 로 저장된다)."""
-        return self.primary_event.dedup_key
+        """같은 주제를 이미 다뤘는지 판정하는 키 (Article.topic_id 로 저장된다)."""
+        event = self.primary_event
+        return event.dedup_key if event else self._state.key
 
     @property
     def occurred_at(self):
-        return self.primary_event.event_at
+        event = self.primary_event
+        return event.event_at if event else self._state.observed_at
+
+    @property
+    def importance(self) -> float:
+        event = self.primary_event
+        return event.importance_score if event else self._state.importance
+
+    @property
+    def _state(self) -> MarketState:
+        if self.state is None:
+            raise ValueError("사건도 상태도 없는 글감은 만들 수 없다")
+        return self.state
 
     def has_event_type(self, event_type: EventType) -> bool:
         return any(e.type is event_type for e in self.events)
@@ -88,7 +134,16 @@ class TopicCandidate:
         for event in self.events:
             for source in event.sources:
                 seen[source.id] = source
+        if self.state is not None:
+            for source in self.state.sources:
+                seen[source.id] = source
         return list(seen.values())
+
+    @property
+    def metrics(self) -> dict:
+        """글감의 근거 수치. 사건이면 사건의 metrics, 상태면 상태의 것."""
+        event = self.primary_event
+        return dict(event.metrics or {}) if event else dict(self._state.metrics)
 
 
 def generate_candidates(
@@ -126,7 +181,7 @@ def generate_candidates(
                 )
             )
 
-    candidates.sort(key=lambda c: c.primary_event.importance_score, reverse=True)
+    candidates.sort(key=lambda c: c.importance, reverse=True)
     return candidates
 
 

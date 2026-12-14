@@ -29,12 +29,15 @@ from market_blog.providers.errors import (
 )
 from market_blog.providers.fixture import FixtureProvider
 from market_blog.providers.http import HttpClient, RateLimiter
+from market_blog.providers.kis import KisProvider
+from market_blog.providers.kis_auth import KisAuth, KisToken
 from market_blog.providers.registry import (
     ProviderRegistry,
     ProviderStatus,
     build_registry,
     inspect_providers,
 )
+from market_blog.providers.upbit import UpbitProvider
 
 __all__ = [
     "AssetNotSupportedError",
@@ -47,6 +50,9 @@ __all__ = [
     "FinancialsProvider",
     "FixtureProvider",
     "HttpClient",
+    "KisAuth",
+    "KisProvider",
+    "KisToken",
     "MacroPointDTO",
     "MacroProvider",
     "MarketPriceProvider",
@@ -64,6 +70,7 @@ __all__ = [
     "ProviderStatus",
     "ProviderUnavailableError",
     "QuoteDTO",
+    "UpbitProvider",
     "RateLimiter",
     "build_registry",
     "cache_key",

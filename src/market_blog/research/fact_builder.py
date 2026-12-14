@@ -162,3 +162,50 @@ def collect_macro(
             stored.extend(store_macro_facts(session, points))
 
     return stored, skipped
+
+
+def collect_news(
+    session,  # noqa: ANN001
+    registry: ProviderRegistry,
+    asset_id: str,
+    *,
+    since: datetime | None = None,
+    limit: int = 20,
+) -> tuple[list, list[str]]:
+    """종목 뉴스를 Source 로 모은다.
+
+    **본문 전문은 저장하지 않는다** (설계서 §58) — 제목·URL·발행처·시각·짧은 요약만.
+    뉴스는 관측이 아니라 **주장**이므로 `SourceKind.NEWS` 로 구분해 보관한다.
+    매체별 Tier 는 Adapter 가 이미 매겨 온다 — Provider 기본 등급을 덮어쓰지 않는다.
+    """
+    from market_blog.domain.enums import SourceKind
+    from market_blog.providers.base import NewsProvider
+
+    stored: list = []
+    skipped: list[str] = []
+
+    for provider in registry.for_capability(Capability.NEWS):
+        if not isinstance(provider, NewsProvider):
+            continue
+        try:
+            items = provider.news(asset_id, since=since, limit=limit)
+        except ProviderError as exc:
+            skipped.append(f"{asset_id} / news/{provider.name}: {exc.message}")
+            continue
+
+        for item in items:
+            stored.append(
+                source_for_record(
+                    session,
+                    item,
+                    title=item.title,
+                    publisher=item.publisher,
+                    published_at=item.published_at,
+                    summary=item.summary,
+                    freshness_kind="news",
+                    kind=SourceKind.NEWS,
+                    subject_id=asset_id,
+                )
+            )
+
+    return stored, skipped

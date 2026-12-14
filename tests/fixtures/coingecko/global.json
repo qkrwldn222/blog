@@ -1,0 +1,15 @@
+{
+ "data": {
+  "total_market_cap": {
+   "usd": 2811689133082.127
+  },
+  "total_volume": {
+   "usd": 150000000000.0
+  },
+  "market_cap_percentage": {
+   "btc": 58.134288483036634,
+   "eth": 11.609626492879647
+  },
+  "updated_at": 1789950988
+ }
+}

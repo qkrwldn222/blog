@@ -7,7 +7,7 @@ Provider 응답은 이미 DTO 로 정규화돼 있다. 여기서는 저장 형�
 from __future__ import annotations
 
 from market_blog.domain.base import new_id
-from market_blog.domain.enums import SourceTier
+from market_blog.domain.enums import SourceKind, SourceTier
 from market_blog.domain.event import Event
 from market_blog.domain.price import PriceSnapshot
 from market_blog.domain.source import Source
@@ -61,6 +61,8 @@ def ensure_source(
     published_at=None,  # noqa: ANN001
     summary: str | None = None,
     freshness_kind: str = "news",
+    kind: SourceKind = SourceKind.OTHER,
+    subject_id: str | None = None,
 ) -> Source:
     """같은 내용이면 기존 Source 를 재사용한다."""
     repo = SourceRepository(session)
@@ -76,6 +78,8 @@ def ensure_source(
             publisher=publisher,
             title=title,
             source_tier=tier,
+            kind=kind,
+            subject_id=subject_id,
             summary=summary,
             published_at=published_at,
             hash=digest,
@@ -95,6 +99,8 @@ def source_for_record(
     published_at=None,  # noqa: ANN001
     summary: str | None = None,
     freshness_kind: str = "news",
+    kind: SourceKind = SourceKind.OTHER,
+    subject_id: str | None = None,
 ) -> Source:
     """DTO 의 provenance 로 Source 를 만든다."""
     return ensure_source(
@@ -106,6 +112,8 @@ def source_for_record(
         published_at=published_at,
         summary=summary,
         freshness_kind=freshness_kind,
+        kind=kind,
+        subject_id=subject_id,
     )
 
 

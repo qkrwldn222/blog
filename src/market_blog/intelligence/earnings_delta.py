@@ -13,6 +13,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from market_blog.domain.fact import Fact
+from market_blog.intelligence.consistency import (
+    detect_fact_anomalies,
+    unreliable_margin_periods,
+)
 from market_blog.intelligence.periods import describe, previous_quarter, previous_year, sort_key
 
 # 비교 대상 항목 (설계서 §5)
@@ -156,10 +160,16 @@ def compute_earnings_delta(facts: list[Fact], subject: str) -> EarningsDelta | N
     """Fact 목록에서 최신 기간의 변화를 계산한다.
 
     비교 대상 기간이 없으면 None — 없는 비교를 지어내지 않는다.
+
+    회계 항등식을 벗어난 기간에서는 **마진을 계산하지 않는다.**
+    순이익이 매출보다 큰 원자료로 비율을 만들면 "순이익률 118%" 같은
+    팩에 없던 숫자가 생긴다 (`intelligence/consistency.py`).
     """
     by_period = _index_by_period(facts)
     if not by_period:
         return None
+
+    skip_margins = unreliable_margin_periods(detect_fact_anomalies(facts))
 
     latest = max(by_period, key=sort_key)
     delta = EarningsDelta(subject=subject, period=latest)
@@ -172,7 +182,14 @@ def compute_earnings_delta(facts: list[Fact], subject: str) -> EarningsDelta | N
             continue
         target = delta.qoq if comparison == "QoQ" else delta.yoy
         target.extend(
-            _compare(by_period[latest], by_period[previous], comparison, latest, previous)
+            _compare(
+                by_period[latest],
+                by_period[previous],
+                comparison,
+                latest,
+                previous,
+                with_margins=not (skip_margins & {latest, previous}),
+            )
         )
 
     return delta
@@ -197,6 +214,8 @@ def _compare(
     comparison: str,
     current_period: str,
     previous_period: str,
+    *,
+    with_margins: bool = True,
 ) -> list[MetricChange]:
     changes: list[MetricChange] = []
 
@@ -217,7 +236,10 @@ def _compare(
             )
         )
 
-    changes.extend(_derived_margins(current, previous, comparison, current_period, previous_period))
+    if with_margins:
+        changes.extend(
+            _derived_margins(current, previous, comparison, current_period, previous_period)
+        )
     return changes
 
 

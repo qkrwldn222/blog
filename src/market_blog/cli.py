@@ -1,7 +1,15 @@
 """market-blog CLI.
 
-Step 1 에서는 명령 뼈대와 config/secrets 확인만 동작한다.
-아직 구현되지 않은 단계는 `NotImplementedYet` 로 어떤 Step 에서 채워지는지 알려준다.
+    doctor    운영 전 점검
+    scan      시장 수집 + 이벤트 탐지
+    topics    글감 후보와 점수
+    research  Writer 가 받을 Research Pack
+    generate  작성 + 팩트체크
+    daily     위 전부를 한 번에
+    backlog   소재 없는 날 쓸 설명글 큐
+    export    발행 처리
+
+각 명령은 설정과 DB 만 공유하고 서로를 호출하지 않는다.
 """
 
 from __future__ import annotations
@@ -64,10 +72,24 @@ def _print_outcome(outcome) -> None:  # noqa: ANN001 - PipelineOutcome
             console.print(f"    [dim]{rejection}[/dim]")
 
 
-def _pending(where: str, what: str) -> None:
-    """아직 만들지 않은 기능임을 알리고, 설계서 어디를 보면 되는지 짚어준다."""
-    console.print(f"[yellow]미구현[/yellow] — {what} (BLOG_PROJECT.md {where})")
-    raise typer.Exit(code=2)
+def _suggest_backlog() -> None:
+    """소재가 없는 날 쓸 설명글이 준비돼 있는지 알려준다 (§53)."""
+    from market_blog.domain.enums import ArticleStatus, ArticleType
+    from market_blog.repository import ArticleRepository, session_scope
+
+    with session_scope() as session:
+        ready = [
+            a
+            for a in ArticleRepository(session).by_status(ArticleStatus.DRAFT)
+            if a.article_type is ArticleType.EDUCATION
+        ]
+
+    if ready:
+        console.print(f"[dim]  Evergreen 큐에 {len(ready)}건 대기 — `market-blog backlog`[/dim]")
+    else:
+        console.print(
+            "[dim]  `market-blog backlog --build 5` 로 설명글을 미리 만들어 둘 수 있다[/dim]"
+        )
 
 
 @app.command()
@@ -177,9 +199,14 @@ def doctor() -> None:
             table.add_row(status.name, "[dim]비활성[/dim]", "")
     console.print(table)
 
-    if not get_secrets().anthropic_api_key:
-        problems.append("ANTHROPIC_API_KEY 가 없다 — 글이 생성되지 않는다")
-        console.print("[yellow]ANTHROPIC_API_KEY 없음[/yellow] — 글 생성 불가\n")
+    from market_blog.llm import ClaudeClient
+
+    if not ClaudeClient.from_config(cfg).has_credentials():
+        problems.append(
+            "Anthropic 자격증명이 없다 — 글이 생성되지 않는다 "
+            "(.env 의 ANTHROPIC_API_KEY 또는 `ant auth login`)"
+        )
+        console.print("[yellow]Anthropic 자격증명 없음[/yellow] — 글 생성 불가\n")
 
     # 2. 시장별 시세 Provider 유무
     quotes = Table(title="2. 시장별 시세", show_header=True, header_style="bold")
@@ -189,20 +216,21 @@ def doctor() -> None:
     from market_blog.providers import Capability, build_registry
 
     registry = build_registry(cfg)
-    price_providers = {p.name for p in registry.for_capability(Capability.QUOTE)}
+    # 어느 시장을 다루는지는 **Provider 가 선언한다** (`covered_markets`).
+    # 여기서 이름 목록을 들고 있으면 Provider 를 추가할 때마다 같이 고쳐야 하고,
+    # 잊으면 붙어 있는 Provider 를 "없음" 으로 보고한다.
+    price_providers = list(registry.for_capability(Capability.QUOTE))
     registry.close()
 
     for key, market in MARKET_KEYS.items():
         open_now = is_market_open(market, now, cfg)
-        covered = (
-            "upbit" in price_providers if key == "crypto" else bool(price_providers - {"upbit"})
-        )
+        covering = {p.name for p in price_providers if market in p.covered_markets}
         quotes.add_row(
             key,
             "[green]장중[/green]" if open_now else "[dim]장 마감[/dim]",
-            "[green]있음[/green]" if covered else "[red]없음[/red]",
+            f"[green]{', '.join(sorted(covering))}[/green]" if covering else "[red]없음[/red]",
         )
-        if not covered:
+        if not covering:
             problems.append(f"{key}: 시세 Provider 가 없어 가격 이벤트가 생기지 않는다")
     console.print(quotes)
 
@@ -329,6 +357,9 @@ def scan(
         False, "--fixtures", help="실제 API 를 쓰지 않고 저장된 fixture 로만 스캔한다"
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="건너뛴 항목을 모두 출력"),
+    history_days: int = typer.Option(
+        0, "--history-days", help="과거 캔들 구간(일). 초기 1회 백필에 쓴다 (예: 200)"
+    ),
 ) -> None:
     """시장을 스캔해 시세/공시를 수집하고 이벤트를 탐지한다."""
     from market_blog.collectors import run_scan
@@ -349,7 +380,11 @@ def scan(
             raise typer.Exit(code=1)
 
         console.print(f"[dim]Provider: {', '.join(p.name for p in registry.all())}[/dim]")
-        report = run_scan(session, registry, market)
+        from market_blog.collectors.scanner import HISTORY_DAYS
+
+        report = run_scan(
+            session, registry, market, history_days=history_days or HISTORY_DAYS
+        )
         registry.close()
 
     for line in report.summary_lines():
@@ -374,13 +409,13 @@ def topics(
     explain: bool = typer.Option(False, "--explain", help="점수 구성요소를 함께 출력"),
 ) -> None:
     """현재 글 후보와 TopicScore 를 출력한다 (투자 점수가 아니라 콘텐츠 가치 점수)."""
-    from market_blog.intelligence import generate_candidates, score_candidates
+    from market_blog.intelligence import score_candidates
     from market_blog.repository import session_scope
 
     wanted = _resolve_market(market)
 
     with session_scope() as session:
-        candidates = generate_candidates(session, lookback_days=days, market=wanted)
+        candidates = _all_candidates(session, lookback_days=days, market=wanted)
         if not candidates:
             console.print(
                 f"[dim]최근 {days}일 내 글감이 없다. `market-blog scan` 을 먼저 실행한다.[/dim]"
@@ -432,7 +467,7 @@ def research(
     json_out: bool = typer.Option(False, "--json", help="Writer 에게 갈 JSON 그대로 출력"),
 ) -> None:
     """선정된 글감의 Research Pack 을 만들어 확인한다 (Writer 가 받을 유일한 입력)."""
-    from market_blog.intelligence import generate_candidates, score_candidates
+    from market_blog.intelligence import score_candidates
     from market_blog.repository import AssetRepository, session_scope
     from market_blog.research import build_research_pack
 
@@ -445,13 +480,14 @@ def research(
 
         topics = [
             t
-            for t in score_candidates(session, generate_candidates(session, lookback_days=days))
+            for t in score_candidates(session, _all_candidates(session, lookback_days=days))
             if t.asset_id == asset.id
         ]
         if not topics:
             console.print(f"[dim]최근 {days}일 내 {asset.id} 글감이 없다.[/dim]")
             raise typer.Exit(code=1)
 
+        _reject_if_duplicate(topics[0])
         pack = build_research_pack(session, topics[0])
 
     if json_out:
@@ -506,6 +542,153 @@ def research(
 
 
 @app.command()
+def draft(
+    symbol: str = typer.Argument(..., help="예: NVDA"),
+    platform: str = typer.Option(
+        "all", "--platform", help="naver | tistory | all | none (플랫폼 프롬프트 생성)"
+    ),
+    days: int = typer.Option(3, help="사건 조회 구간(일)"),
+) -> None:
+    """API 없이 직접 쓸 수 있도록 프롬프트와 자료를 파일로 뽑는다.
+
+    LLM 호출만 사람이 대신할 뿐 검증은 하나도 건너뛰지 않는다.
+    작성 후 `market-blog apply` 로 넣으면 자동 모드와 같은 관문을 통과한다.
+    """
+    from market_blog.intelligence import score_candidates
+    from market_blog.repository import AssetRepository, session_scope
+    from market_blog.research import build_research_pack
+    from market_blog.writing import export_draft_bundle
+    from market_blog.writing.platforms import profile_for
+
+    cfg = get_config()
+
+    with session_scope() as session:
+        assets = AssetRepository(session)
+        asset = assets.get_by_symbol(symbol) or assets.get(symbol)
+        if asset is None:
+            console.print(f"[red]없음[/red] — {symbol}. `market-blog scan` 을 먼저 실행한다.")
+            raise typer.Exit(code=1)
+
+        topics = [
+            t
+            for t in score_candidates(session, _all_candidates(session, lookback_days=days))
+            if t.asset_id == asset.id
+        ]
+        if not topics:
+            console.print(f"[dim]최근 {days}일 내 {asset.id} 글감이 없다.[/dim]")
+            raise typer.Exit(code=1)
+
+        _reject_if_duplicate(topics[0])
+        pack = build_research_pack(session, topics[0])
+        if not pack.is_writable:
+            reasons = ", ".join(r.value for r in pack.blocking_reasons)
+            console.print(f"[red]작성 차단[/red] — {reasons}")
+            raise typer.Exit(code=1)
+
+        wanted = _platforms(platform)
+        if wanted is None:
+            console.print(f"[red]알 수 없는 플랫폼[/red] — {platform}")
+            raise typer.Exit(code=1)
+        bundle = export_draft_bundle(pack, config=cfg, platforms=wanted)
+
+    console.print(f"[bold]{pack.topic.title}[/bold]  ({pack.topic.article_type.value})\n")
+    console.print(f"  [green]생성[/green] {bundle.directory}/")
+    labels = {
+        bundle.prompt.name: "작성 규칙 + Research Pack",
+        bundle.allowed.name: "쓸 수 있는 수치 (먼저 읽는다)",
+        bundle.pack.name: "원본 자료",
+        bundle.schema.name: "출력 스키마",
+    }
+    for path in (bundle.prompt, bundle.allowed, bundle.pack, bundle.schema):
+        console.print(f"    [dim]{path.name:<14}{labels[path.name]}[/dim]")
+
+    for entry in bundle.platforms.values():
+        console.print(
+            f"    [dim]{entry.platform.value.lower() + '/' + entry.prompt.name:<18}"
+            f"{profile_for(entry.platform).label}용 지시[/dim]"
+        )
+
+    console.print("\n[bold]다음[/bold]")
+    console.print(f"  1. {bundle.allowed} 로 쓸 수 있는 수치를 확인한다")
+    if bundle.platforms:
+        console.print("  2. 플랫폼별 prompt.md 를 읽고 **각각** 글을 쓴다")
+        for entry in bundle.platforms.values():
+            console.print(f"     [dim]{entry.prompt}  →  {entry.draft_target.name}[/dim]")
+        console.print(
+            f"  3. [dim]market-blog apply --dry-run {bundle.directory}[/dim]  "
+            "[dim](검증만 — 저장 안 함)[/dim]"
+        )
+        console.print(f"  4. [dim]market-blog apply {bundle.directory}[/dim]")
+    else:
+        console.print(f"  2. {bundle.prompt} 를 읽고 글을 쓴다")
+        console.print(
+            f"  3. 결과를 {bundle.draft_target.name} 로 저장한다 (스키마: {bundle.schema.name})"
+        )
+        console.print(f"  4. [dim]market-blog apply --dry-run {bundle.draft_target}[/dim]")
+
+
+@app.command()
+def apply(
+    draft_file: str = typer.Argument(..., help="draft.json 경로 또는 번들 폴더"),
+    dry_run: bool = typer.Option(
+        False, "--dry-run", help="검증만 하고 파일·DB 에 아무것도 남기지 않는다"
+    ),
+) -> None:
+    """사람이 쓴 초안을 검증하고 저장한다 — 자동 모드와 같은 관문."""
+    from market_blog.repository import session_scope
+    from market_blog.writing import apply_draft
+
+    path = Path(draft_file)
+    if not path.exists():
+        console.print(f"[red]경로가 없다[/red] — {path}")
+        raise typer.Exit(code=1)
+
+    cfg = get_config()
+    if path.is_dir():
+        _apply_bundle_dir(path, cfg, dry_run=dry_run)
+        return
+
+    with session_scope() as session:
+        result = apply_draft(session, path, config=cfg, dry_run=dry_run)
+
+    if result.errors:
+        for error in result.errors:
+            console.print(f"[red]거부[/red] {error}")
+        raise typer.Exit(code=1)
+
+    if result.violations:
+        console.print("[red]작성 규칙 위반[/red] — 고쳐서 다시 넣는다")
+        for violation in result.violations:
+            console.print(f"  [dim]{violation}[/dim]")
+        raise typer.Exit(code=1)
+
+    report = result.report
+    if result.dry_run:
+        # 저장하지 않는다 — 고치는 동안 rejected/ 가 실패한 초안으로 차는 것을 막는다.
+        if report.passed:
+            console.print(
+                f"[green]통과[/green] 신뢰도 {report.confidence:.2f} "
+                "— `--dry-run` 을 빼면 저장된다"
+            )
+            return
+        reason = report.reject_reason.value if report.reject_reason else "UNKNOWN"
+        console.print(f"[red]반려[/red] {reason} [dim](저장하지 않음)[/dim]")
+        for problem in report.problems():
+            console.print(f"  [dim]{problem}[/dim]")
+        raise typer.Exit(code=1)
+
+    published = result.published
+    if published.is_ready:
+        console.print(f"[green]READY[/green] 신뢰도 {report.confidence:.2f} — {published.path}")
+    else:
+        reason = report.reject_reason.value if report.reject_reason else "UNKNOWN"
+        console.print(f"[red]REJECTED[/red] {reason} — {published.path}")
+        for problem in report.problems():
+            console.print(f"  [dim]{problem}[/dim]")
+        raise typer.Exit(code=1)
+
+
+@app.command()
 def generate(
     market: str = typer.Option("all", help="korea | us | crypto | all"),
     count: int = typer.Option(5, help="생성할 글 수"),
@@ -515,7 +698,7 @@ def generate(
     ),
 ) -> None:
     """상위 후보로 글을 생성하고 팩트체크까지 수행한다 (output/ready | rejected)."""
-    from market_blog.intelligence import generate_candidates, score_candidates
+    from market_blog.intelligence import score_candidates
     from market_blog.llm import ClaudeClient, LLMUnavailableError
     from market_blog.repository import session_scope
     from market_blog.research import build_research_pack
@@ -525,7 +708,9 @@ def generate(
     wanted = _resolve_market(market)
 
     with session_scope() as session:
-        candidates = generate_candidates(session, lookback_days=days, market=wanted)
+        candidates = _all_candidates(
+            session, lookback_days=days, market=wanted, config=cfg
+        )
         topics = [t for t in score_candidates(session, candidates) if t.is_writable][:count]
         if not topics:
             console.print("[dim]작성할 만한 후보가 없다. `market-blog topics` 로 확인한다.[/dim]")
@@ -646,7 +831,7 @@ def article(
 ) -> None:
     """종목과 글 유형을 직접 지정해 한 편 작성한다."""
     from market_blog.domain.enums import ArticleType
-    from market_blog.intelligence import generate_candidates, score_candidates
+    from market_blog.intelligence import score_candidates
     from market_blog.llm import ClaudeClient, LLMUnavailableError
     from market_blog.repository import AssetRepository, session_scope
     from market_blog.research import build_research_pack
@@ -669,7 +854,9 @@ def article(
 
         topics = [
             t
-            for t in score_candidates(session, generate_candidates(session, lookback_days=days))
+            for t in score_candidates(
+            session, _all_candidates(session, lookback_days=days, config=cfg)
+        )
             if t.asset_id == asset.id
         ]
         if not topics:
@@ -814,10 +1001,160 @@ def export(
 
 @app.command()
 def backlog(
-    build: int = typer.Option(10, help="생성할 Evergreen 후보 수"),
+    build: int = typer.Option(0, "--build", help="새로 만들 설명글 수 (0이면 목록만 본다)"),
 ) -> None:
-    """Evergreen 글 후보를 미리 만들어 둔다."""
-    _pending("§53 Evergreen Queue", f"실시간 소재가 없을 때 쓸 글 후보 {build}개 생성")
+    """Evergreen 설명글 큐 — 실시간 소재가 없는 날 쓸 글을 미리 만들어 둔다."""
+    from market_blog.domain.enums import ArticleStatus, ArticleType
+    from market_blog.llm import ClaudeClient, LLMUnavailableError, TokenBudgetExceeded
+    from market_blog.repository import ArticleRepository, session_scope
+    from market_blog.writing import EvergreenWriter, publish_evergreen
+
+    cfg = get_config()
+
+    with session_scope() as session:
+        articles = ArticleRepository(session)
+        existing = [
+            a
+            for a in articles.by_status(ArticleStatus.DRAFT)
+            if a.article_type is ArticleType.EDUCATION
+        ]
+        covered = {a.topic_id for a in existing if a.topic_id}
+
+        if build <= 0:
+            if not existing:
+                console.print(
+                    "[dim]큐가 비어 있다. `market-blog backlog --build 5` 로 채운다.[/dim]"
+                )
+                return
+            table = Table(title="Evergreen 큐", show_header=True, header_style="bold")
+            table.add_column("제목")
+            table.add_column("주제")
+            table.add_column("파일", overflow="fold")
+            for item in existing:
+                topic = (item.topic_id or "").removeprefix("evergreen:")
+                name = Path(item.output_path).name if item.output_path else "-"
+                table.add_row(item.title, topic, name)
+            console.print(table)
+            console.print(f"\n{len(existing)}건 대기 중")
+            return
+
+        writer_client = None
+        try:
+            writer_client = ClaudeClient.from_config(cfg)
+        except LLMUnavailableError as exc:
+            console.print(f"[red]{exc}[/red]")
+            raise typer.Exit(code=1) from exc
+
+        writer = EvergreenWriter(writer_client, cfg)
+        # 아직 쓰지 않은 주제만 고른다.
+        pending = [t for t in writer.topics() if f"evergreen:{t}" not in covered][:build]
+
+        if not pending:
+            console.print(
+                "[dim]config/topics.yaml 의 Evergreen 주제를 모두 썼다. 새 주제를 추가한다.[/dim]"
+            )
+            return
+
+        written = 0
+        for topic in pending:
+            console.print(f"[dim]작성 중: {topic}[/dim]")
+            try:
+                result = writer.write(topic)
+            except TokenBudgetExceeded as exc:
+                console.print(f"[red]토큰 예산 소진 — 중단한다: {exc}[/red]")
+                break
+
+            if result.errors:
+                for error in result.errors:
+                    console.print(f"  [red]실패[/red] {error}")
+                continue
+            if result.violations:
+                console.print("  [red]거부[/red] 설명글 규칙 위반")
+                for violation in result.violations:
+                    console.print(f"    [dim]{violation}[/dim]")
+                continue
+
+            published = publish_evergreen(session, result.draft, topic, config=cfg)
+            written += 1
+            console.print(f"  [green]완료[/green] {published.path}")
+
+        console.print(f"\n{written}건 추가 — 남은 주제 {len(pending) - written}건")
+        if getattr(writer_client, "calls", None):
+            console.print(f"[dim]{writer_client.usage_summary()}[/dim]")
+
+
+@app.command()
+def schedule(
+    show: bool = typer.Option(False, "--show", help="crontab 에 붙여 넣을 내용을 출력"),
+    launchd: bool = typer.Option(False, "--launchd", help="macOS launchd plist 를 만든다"),
+    install_dir: str = typer.Option(
+        "", "--install-dir", help="plist 를 쓸 디렉터리 (기본: ~/Library/LaunchAgents)"
+    ),
+) -> None:
+    """정해진 시각에 daily 를 돌리는 설정을 만든다.
+
+    자체 데몬을 돌리지 않는다 — OS 스케줄러에 맡기고 설정만 만들어 준다.
+    **설치는 직접 한다.** 이 명령은 파일을 쓰거나 내용을 출력할 뿐이다.
+    """
+    from market_blog.scheduler import (
+        crontab_lines,
+        executable_path,
+        launchd_plist,
+        scheduled_runs,
+    )
+
+    cfg = get_config()
+    runs = scheduled_runs(cfg)
+    if not runs:
+        console.print(
+            "[yellow]설정된 실행 시각이 없다[/yellow] — config/app.yaml 의 scheduler.runs"
+        )
+        raise typer.Exit(code=1)
+
+    table = Table(title="실행 스케줄", show_header=True, header_style="bold")
+    table.add_column("시각")
+    table.add_column("시장")
+    table.add_column("설명")
+    for run in runs:
+        table.add_row(run.at.strftime("%H:%M"), run.market, run.description)
+    console.print(table)
+
+    executable = executable_path()
+    if not executable.is_absolute():
+        console.print(
+            "[yellow]주의[/yellow] — market-blog 실행 파일을 찾지 못했다. "
+            "가상환경을 활성화한 상태에서 실행한다."
+        )
+
+    if launchd:
+        target = Path(install_dir) if install_dir else Path.home() / "Library" / "LaunchAgents"
+        target.mkdir(parents=True, exist_ok=True)
+        written: list[Path] = []
+        for run in runs:
+            path = target / f"com.market-blog.daily.{run.label}.plist"
+            path.write_text(launchd_plist(run, cfg), encoding="utf-8")
+            written.append(path)
+            console.print(f"  [green]생성[/green] {path}")
+
+        console.print("\n[bold]설치[/bold] — 아래를 직접 실행한다:")
+        for path in written:
+            console.print(f"[dim]  launchctl load {path}[/dim]")
+        console.print("\n[dim]해제: launchctl unload <plist 경로>[/dim]")
+        console.print("[dim]cron 과 달리 맥이 잠들어 있던 실행을 깨어난 뒤 한 번 보충한다.[/dim]")
+        return
+
+    if show:
+        console.print("\n[bold]crontab -e 에 붙여 넣는다:[/bold]\n")
+        for line in crontab_lines(cfg):
+            console.print(f"[dim]{line}[/dim]")
+        console.print("\n[dim]확인: crontab -l[/dim]")
+        return
+
+    console.print(
+        "\n[dim]crontab 내용: market-blog schedule --show"
+        "\nmacOS launchd: market-blog schedule --launchd[/dim]"
+    )
+    console.print("[dim]자동 실행 전에 `market-blog doctor` 로 점검할 것.[/dim]")
 
 
 @app.command()
@@ -884,6 +1221,7 @@ def _print_daily_report(report, client) -> None:  # noqa: ANN001 - DailyReport
     if report.underfilled:
         parts = ", ".join(f"{k} {v}개" for k, v in report.underfilled.items())
         console.print(f"\n[dim]소재 부족: {parts} — 억지로 채우지 않았다.[/dim]")
+        _suggest_backlog()
 
     for error in report.errors:
         console.print(f"\n[red]{error}[/red]")
@@ -894,3 +1232,121 @@ def _print_daily_report(report, client) -> None:  # noqa: ANN001 - DailyReport
 
 if __name__ == "__main__":  # pragma: no cover
     app()
+
+
+def _platforms(value: str):  # noqa: ANN202
+    """`--platform` 값을 Platform 목록으로. 모르는 값은 None (조용히 넘기지 않는다)."""
+    from market_blog.domain.enums import Platform
+
+    key = value.strip().lower()
+    if key in ("none", "off", ""):
+        return []
+    if key == "all":
+        return list(Platform)
+    try:
+        return [Platform(key.upper())]
+    except ValueError:
+        return None
+
+
+def _apply_bundle_dir(directory: Path, cfg, *, dry_run: bool) -> None:  # noqa: ANN001
+    """번들 폴더의 플랫폼 초안을 한 번에 검증하고 Article 하나로 발행한다."""
+    from market_blog.repository import session_scope
+    from market_blog.writing.manual import apply_bundle
+
+    with session_scope() as session:
+        result = apply_bundle(session, directory, config=cfg, dry_run=dry_run)
+
+    if result.errors and not result.drafts:
+        for error in result.errors:
+            console.print(f"[red]거부[/red] {error}")
+        raise typer.Exit(code=1)
+
+    table = Table(show_header=True, header_style="bold")
+    table.add_column("플랫폼")
+    table.add_column("판정")
+    table.add_column("신뢰도", justify="right")
+    table.add_column("코멘트", justify="right")
+    for platform in result.drafts:
+        report = result.reports.get(platform)
+        if result.violations.get(platform):
+            verdict, score = "[red]규칙 위반[/red]", "—"
+        elif report is None:
+            verdict, score = "[red]검증 실패[/red]", "—"
+        elif report.passed:
+            verdict, score = "[green]통과[/green]", f"{report.confidence:.2f}"
+        else:
+            reason = report.reject_reason.value if report.reject_reason else "UNKNOWN"
+            verdict, score = f"[red]{reason}[/red]", f"{report.confidence:.2f}"
+
+        kept = len(result.comments.get(platform, []))
+        dropped = len(result.dropped_comments.get(platform, []))
+        # 코멘트가 전부 버려지면 해석 없는 글이 나간다 — 조용히 넘기지 않는다.
+        note = f"{kept}개" if kept else "[yellow]없음[/yellow]"
+        if dropped:
+            note += f" [dim](버림 {dropped})[/dim]"
+        table.add_row(platform.value, verdict, score, note)
+    console.print(table)
+
+    for platform, reasons in result.dropped_comments.items():
+        for reason in reasons:
+            console.print(f"  [yellow]코멘트 버림[/yellow] [{platform.value}] [dim]{reason}[/dim]")
+
+    problems = result.problems()
+    if problems:
+        for problem in problems:
+            console.print(f"  [dim]{problem}[/dim]")
+
+    if dry_run:
+        state = "[green]통과[/green]" if result.ok else "[red]반려[/red]"
+        console.print(f"{state} [dim](저장하지 않음)[/dim]")
+        raise typer.Exit(code=0 if result.ok else 1)
+
+    if result.published is None:
+        console.print("[red]규칙 위반이 있어 파일을 만들지 않았다[/red] — 고쳐서 다시 넣는다")
+        raise typer.Exit(code=1)
+
+    published = result.published
+    state = "[green]READY[/green]" if published.is_ready else "[red]REJECTED[/red]"
+    console.print(f"{state} {published.directory}")
+    for post in published.post_paths():
+        console.print(f"  [dim]{post.relative_to(published.directory.parent)}[/dim]")
+    if not published.is_ready:
+        raise typer.Exit(code=1)
+
+
+def _all_candidates(session, *, lookback_days: int, market=None, config=None):  # noqa: ANN001, ANN202
+    """사건 글감 + 상태 글감.
+
+    **사건이 먼저다.** 상태 글감(§16.6)은 진짜 사건이 없는 날을 위한 것이고
+    중요도도 낮게 잡혀 있어 자연히 뒤로 밀린다.
+    """
+    from market_blog.intelligence import generate_candidates, generate_state_candidates
+
+    events = generate_candidates(session, lookback_days=lookback_days, market=market)
+    covered = {c.asset_id for c in events}
+    states = [
+        c
+        for c in generate_state_candidates(session, market=market, config=config)
+        # 같은 종목에 진짜 사건이 있으면 그쪽으로 쓴다.
+        if c.asset_id not in covered
+    ]
+    return events + states
+
+
+def _reject_if_duplicate(topic) -> None:  # noqa: ANN001
+    """중복 판정을 존중한다.
+
+    점수와 무관하게 SKIP 이면 쓰지 않는다. 수동 경로가 이걸 건너뛰면
+    같은 주제를 몇 번이고 다시 쓰게 되고, Narrative Memory 가 무의미해진다.
+    """
+    from market_blog.intelligence.duplicate import DuplicateDecision
+
+    if topic.verdict.decision is not DuplicateDecision.SKIP:
+        return
+
+    console.print(f"[red]중복[/red] — {topic.verdict.reason}")
+    if topic.verdict.matched_title:
+        console.print(f"  [dim]이미 쓴 글: {topic.verdict.matched_title}[/dim]")
+    console.print("[dim]상태가 바뀌거나 새 사건이 생기면 다시 후보로 올라온다.[/dim]")
+    raise typer.Exit(code=1)

@@ -44,6 +44,7 @@ from market_blog.intelligence.similarity import (
     TextSimilarity,
     normalize,
 )
+from market_blog.intelligence.state_topics import generate_state_candidates
 from market_blog.intelligence.topic import (
     ScoredTopic,
     TopicCandidate,
@@ -95,6 +96,7 @@ __all__ = [
     "detect_price_events",
     "freshness_score",
     "generate_candidates",
+    "generate_state_candidates",
     "half_life_minutes",
     "is_market_open",
     "is_stale",

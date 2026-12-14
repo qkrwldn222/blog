@@ -25,7 +25,6 @@ from market_blog.llm import (
     Comment,
     CommentarySet,
     FakeLLMClient,
-    LLMUnavailableError,
     TokenBudget,
     TokenBudgetExceeded,
     commentary_system,
@@ -290,15 +289,43 @@ def test_budget_from_config():
     assert TokenBudget.from_config(load_config()).daily_limit == 500_000
 
 
-def test_client_without_api_key_fails_clearly(monkeypatch):
-    """키가 없으면 조용히 실패하지 않고 무엇을 해야 하는지 알려준다."""
+def test_missing_credentials_are_detected(monkeypatch, tmp_path):
+    """자격증명이 없으면 doctor 가 미리 알려줄 수 있어야 한다."""
     from market_blog.config import Secrets
 
     monkeypatch.setattr(
         "market_blog.llm.client.get_secrets", lambda: Secrets(anthropic_api_key=None)
     )
-    with pytest.raises(LLMUnavailableError, match="ANTHROPIC_API_KEY"):
-        ClaudeClient()._ensure_client()
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+    assert not ClaudeClient().has_credentials()
+
+
+def test_api_key_counts_as_credentials(monkeypatch):
+    from market_blog.config import Secrets
+
+    monkeypatch.setattr(
+        "market_blog.llm.client.get_secrets", lambda: Secrets(anthropic_api_key="sk-ant-x")
+    )
+    assert ClaudeClient().has_credentials()
+
+
+def test_cli_login_profile_counts_as_credentials(monkeypatch, tmp_path):
+    """`ant auth login` 으로 인증한 사용자를 막으면 안 된다.
+
+    환경변수만 보고 차단하면 프로필 사용자가 글을 못 쓴다.
+    """
+    from market_blog.config import Secrets
+
+    monkeypatch.setattr(
+        "market_blog.llm.client.get_secrets", lambda: Secrets(anthropic_api_key=None)
+    )
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    (tmp_path / "credentials").mkdir()
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+
+    assert ClaudeClient().has_credentials()
 
 
 def test_client_defaults_to_opus_5():
@@ -586,3 +613,81 @@ def test_render_uses_seoul_time():
     """내부 저장은 UTC 지만 표시는 한국시간이다 (§63)."""
     rendered = render_article(make_draft(), [], make_pack(), article_id="art_1")
     assert "2026-09-17 21:00" in rendered  # 12:00 UTC == 21:00 KST
+
+
+def test_reviewer_does_not_read_form_names_as_numbers():
+    """Reviewer 가 자체 정규식을 쓰면 Fact Checker 와 판정이 갈린다.
+
+    `\\d[\\d,]{2,}` 는 "Form 144" 의 144 를 수치로 읽어, 숫자가 하나도 없는
+    설명 섹션을 UNSOURCED_NUMBER 로 반려했다.
+    """
+    draft = ArticleDraft(
+        title="엔비디아 Form 144 제출",
+        slug="nvidia-form-144",
+        summary="내부자 매도 사전 신고서가 제출됐다.",
+        sections=[
+            ArticleSection(
+                heading="무슨 일이 있었나",
+                body="Form 144 는 내부자가 제한 주식을 팔기 전에 내는 사전 신고서다.",
+                fact_ids=[],
+            )
+        ],
+    )
+
+    violations = Reviewer(load_config()).review_draft(draft, set())
+    assert not [v for v in violations if v.kind is ViolationKind.UNSOURCED_NUMBER]
+
+
+def test_reviewer_still_catches_unsourced_numbers():
+    draft = ArticleDraft(
+        title="실적 정리",
+        slug="earnings",
+        summary="실적을 정리했다.",
+        sections=[ArticleSection(heading="이번 실적", body="매출은 962억 달러였다.", fact_ids=[])],
+    )
+
+    violations = Reviewer(load_config()).review_draft(draft, {"fact_rev_q2"})
+    assert [v for v in violations if v.kind is ViolationKind.UNSOURCED_NUMBER]
+
+
+def test_reviewer_skips_the_precheck_when_there_are_no_facts():
+    """시세·거시 기반 글의 숫자는 Fact 행이 아니라 current_market·macro 에서 온다.
+
+    인용할 fact_id 자체가 없으므로 이 사전검사는 의미가 없다 — Fact Checker 가 맡는다.
+    """
+    draft = ArticleDraft(
+        title="이더리움 200일 최고가 근접",
+        slug="eth-near-high",
+        summary="고점까지 1.4% 남았다.",
+        sections=[
+            ArticleSection(heading="지금 위치", body="현재가는 3,631,000원이다.", fact_ids=[])
+        ],
+    )
+
+    violations = Reviewer(load_config()).review_draft(draft, set())
+    assert not [v for v in violations if v.kind is ViolationKind.UNSOURCED_NUMBER]
+
+
+def test_reviewer_blocks_pipeline_details():
+    """독자는 우리 수집 사정을 알 바가 아니다."""
+    reviewer = Reviewer(load_config())
+    for text in (
+        "200일보다 긴 구간의 고점은 현재 수집 범위 밖이다",
+        "거래량은 별도 데이터가 필요하다",
+        "매출 수치를 확보하지 못했다",
+        "수집된 자료에 포함되지 않았다",
+    ):
+        kinds = [v.kind for v in reviewer.check_text(text, where="body")]
+        assert ViolationKind.PIPELINE_LEAK in kinds, text
+
+
+def test_reviewer_allows_honest_limits_about_the_market():
+    """인식의 한계를 밝히는 문장까지 막으면 글이 단정적으로 변한다."""
+    reviewer = Reviewer(load_config())
+    for text in (
+        "회사는 다음 분기 가이던스를 제시하지 않았다",
+        "발표 직후 주가는 -4.2% 움직였다. 원인은 단정할 수 없다",
+        "앞으로의 방향은 이 글에서 다루지 않는다",
+    ):
+        kinds = [v.kind for v in reviewer.check_text(text, where="body")]
+        assert ViolationKind.PIPELINE_LEAK not in kinds, text

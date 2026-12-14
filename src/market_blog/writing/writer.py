@@ -82,7 +82,9 @@ class ArticleWriter:
 
         known_facts = pack.fact_ids()
         result.draft = draft
-        result.review.draft_violations = self.reviewer.review_draft(draft, known_facts)
+        result.review.draft_violations = self.reviewer.review_draft(
+            draft, known_facts, allowed_hooks=[h.kind for h in pack.title_hooks]
+        )
         if result.review.draft_violations:
             # 본문이 규칙을 어겼으면 코멘트를 붙이지 않는다.
             result.errors.extend(str(v) for v in result.review.draft_violations)
@@ -106,7 +108,9 @@ class ArticleWriter:
             logger.warning("commentary 생성 실패, 본문만 사용한다: %s", exc)
             return result
 
-        review = self.reviewer.review_comments(commentary.comments, draft, known_facts)
+        review = self.reviewer.review_comments(
+            commentary.comments, draft, pack.evidence_ids()
+        )
         result.review.accepted = review.accepted
         result.review.rejected = review.rejected
         result.comments = review.accepted

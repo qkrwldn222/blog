@@ -20,6 +20,10 @@ class RelatedAsset:
     change_rate: float | None = None
     price: float | None = None
     as_of: str | None = None
+    # 고점 대비 위치. 비교 글의 핵심 재료라 현재가만으로는 부족하다.
+    period_high: float | None = None
+    window_days: int | None = None
+    drawdown_from_high: float | None = None
 
     @property
     def has_data(self) -> bool:
@@ -29,6 +33,9 @@ class RelatedAsset:
 def related_asset_ids(asset_id: str, config: AppConfig | None = None) -> list[str]:
     cfg = config or get_config()
     return list((cfg.markets.get("cross_asset") or {}).get(asset_id) or [])
+
+
+LEVEL_HISTORY_DAYS = 400
 
 
 def collect_related(
@@ -49,6 +56,10 @@ def collect_related(
     for related_id in related_asset_ids(asset_id, config):
         asset = assets.get(related_id)
         snapshot = prices.latest(related_id, interval="quote") or prices.latest(related_id)
+        # **관련 자산의 고점 대비 위치까지 싣는다.**
+        # "이더리움은 고점 -1.4%인데 비트코인은 -8.3%" 같은 비교가 이 글의 핵심인데,
+        # 현재가만 실으면 그 비교를 쓸 수 없다 (팩에 없는 수치가 되어 반려된다).
+        levels = _levels_for(prices, related_id, snapshot)
         related.append(
             RelatedAsset(
                 asset_id=related_id,
@@ -56,7 +67,29 @@ def collect_related(
                 change_rate=snapshot.change_rate if snapshot else None,
                 price=float(snapshot.price) if snapshot else None,
                 as_of=snapshot.timestamp.isoformat() if snapshot else None,
+                period_high=levels.high if levels else None,
+                window_days=levels.window_days if levels else None,
+                drawdown_from_high=levels.drawdown_from_high if levels else None,
             )
         )
 
     return related
+
+
+def _levels_for(prices, related_id: str, snapshot):  # noqa: ANN001, ANN202
+    """관련 자산의 기간 고점. 이력이 없으면 None — 지어내지 않는다."""
+    from datetime import timedelta
+
+    from market_blog.domain.base import utcnow
+    from market_blog.intelligence.price_levels import compute_price_levels
+
+    if snapshot is None:
+        return None
+    history = prices.history(
+        related_id, since=utcnow() - timedelta(days=LEVEL_HISTORY_DAYS), interval="1d"
+    )
+    if not history:
+        return None
+    return compute_price_levels(
+        related_id, history, current=snapshot.price, as_of=snapshot.timestamp
+    )

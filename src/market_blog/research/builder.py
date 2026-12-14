@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import timedelta
 
 from market_blog.config import AppConfig, get_config
@@ -16,6 +16,8 @@ from market_blog.domain.article import Article
 from market_blog.domain.base import utcnow
 from market_blog.domain.enums import RejectReason
 from market_blog.domain.fact import Fact
+from market_blog.intelligence.consistency import detect_fact_anomalies
+from market_blog.intelligence.correlation import MIN_PAIRS, compute_correlation, to_daily_returns
 from market_blog.intelligence.cross_asset import collect_related
 from market_blog.intelligence.earnings_delta import (
     EarningsDelta,
@@ -24,23 +26,38 @@ from market_blog.intelligence.earnings_delta import (
 )
 from market_blog.intelligence.evidence_matrix import EvidenceMatrix, build_evidence_matrix
 from market_blog.intelligence.freshness import is_stale
+from market_blog.intelligence.hooks import available_hooks, uses_hook_word
+from market_blog.intelligence.macro_episodes import find_macro_episodes
 from market_blog.intelligence.periods import describe as describe_period
+from market_blog.intelligence.price_levels import (
+    DEFAULT_MIN_WINDOW_DAYS,
+    DEFAULT_NEAR_HIGH_PCT,
+    PriceLevels,
+    compute_price_levels,
+)
 from market_blog.intelligence.price_reaction import PriceReaction, compute_price_reaction
 from market_blog.intelligence.topic import ScoredTopic
+from market_blog.research.fact_builder import MACRO_SUBJECT_PREFIX
 from market_blog.research.planner import ResearchPlan, plan_research
 from market_blog.research.research_pack import (
     AssetRef,
     ChangeRef,
+    CorrelationRef,
     EventRef,
     EvidenceRef,
     FactRef,
     FinancialChanges,
+    MacroEpisodeRef,
     MacroPointRef,
     MarketSnapshotRef,
+    NewsRef,
+    PriceLevelRef,
+    PricePointRef,
     PriceReactionRef,
     RelatedAssetRef,
     ResearchPack,
     SourceRef,
+    TitleHookRef,
     TopicRef,
 )
 
@@ -50,11 +67,43 @@ PRICE_HISTORY_DAYS = 90
 FINANCIAL_LOOKBACK_DAYS = 800
 # 거시지표는 최근 것만 싣는다
 MACRO_LOOKBACK_DAYS = 30
+# 뉴스는 맥락 재료다 — 넓게 가져오면 오래된 기사를 최신처럼 인용하게 된다.
+# 필자가 읽고 고른다 — 후보가 좁으면 인용할 만한 것이 안 걸린다.
+NEWS_LOOKBACK_DAYS = 30
+NEWS_LIMIT = 40
+
+# 거시 지표의 읽을 만한 이름. FRED 원제는 한 줄에 안 들어간다.
+MACRO_LABELS = {
+    "DGS10": "미국 10년물 금리",
+    "DGS2": "미국 2년물 금리",
+    "DFF": "미국 기준금리",
+    "VIXCLS": "VIX",
+    "NASDAQCOM": "나스닥",
+    "SP500": "S&P500",
+    "DCOILWTICO": "WTI 유가",
+    "DTWEXBGS": "달러지수",
+    "DEXKOUS": "원/달러 환율",
+    "CPIAUCSL": "미국 CPI",
+    "UNRATE": "미국 실업률",
+    "GOLD_PAXG": "금 (PAXG 기준)",
+    "GVZCLS": "금 변동성지수",
+    "BTC_DOMINANCE": "비트코인 시가총액 비중",
+}
+
+# 고점 판정용 구간 — **길게 본다.** 짧으면 "신고가" 가 거짓이 된다.
+LEVEL_HISTORY_DAYS = 400
+
+
+@dataclass
+class _ExternalContext:
+    correlations: list = field(default_factory=list)
+    episodes: list = field(default_factory=list)
 
 
 @dataclass
 class BuildOptions:
     price_history_days: int = PRICE_HISTORY_DAYS
+    level_history_days: int = LEVEL_HISTORY_DAYS
     macro_lookback_days: int = MACRO_LOOKBACK_DAYS
     include_related: bool = True
 
@@ -84,10 +133,17 @@ class ResearchPackBuilder:
         delta = compute_earnings_delta(facts, asset.id)
         reaction = self._price_reaction(topic)
         market = self._current_market(asset)
+        levels = self._price_levels(asset, market)
+        external = self._external_context(asset, plan)
 
         available = {f.predicate for f in facts}
         missing = plan.describe_missing(available)
         matrix = build_evidence_matrix(delta, reaction, missing_data=missing)
+
+        # 회계 항등식을 벗어난 값은 숨기지 않고 "확인 필요"로 드러낸다.
+        # 원자료가 틀렸다고 단정하지 않는다 — 일회성 이익으로 실제 그럴 수 있다.
+        for anomaly in detect_fact_anomalies(facts):
+            matrix.add_unknown(anomaly.describe())
 
         used_facts = self._used_facts(facts, delta, matrix)
         sources = self._sources_for(used_facts, topic)
@@ -114,13 +170,19 @@ class ResearchPackBuilder:
             events=[_event_ref(e) for e in topic.candidate.events],
             financial_changes=_financial_changes(delta),
             price_reaction=_price_reaction_ref(reaction),
+            price_levels=_price_level_ref(levels),
+            price_history=self._price_history(asset),
+            title_hooks=self._title_hooks(levels, asset),
             positive_evidence=[_evidence_ref(e) for e in matrix.positive],
             negative_evidence=[_evidence_ref(e) for e in matrix.negative],
             unknowns=[_evidence_ref(e) for e in matrix.unknowns],
             macro_context=self._macro_context(plan),
+            correlations=external.correlations,
+            macro_episodes=external.episodes,
             related_assets=self._related(asset.id),
             previous_article_summary=_previous_summary(topic.previous_articles),
             previous_article_titles=[a.title for a in topic.previous_articles],
+            news=self._news(asset),
             facts=[_fact_ref(f) for f in used_facts],
             sources=sources,
             data_as_of=utcnow(),
@@ -138,15 +200,16 @@ class ResearchPackBuilder:
         self, pack: ResearchPack, plan: ResearchPlan, conflicts: list[str]
     ) -> list[RejectReason]:
         reasons: list[RejectReason] = []
-        minimum_sources = int(self.config.get("app.article.minimum_sources", 2) or 2)
         require_primary = bool(
             self.config.get("app.article.require_primary_source_for_financials", True)
         )
 
-        if len(pack.sources) < minimum_sources:
+        if len(pack.sources) < self._required_sources(pack):
             reasons.append(RejectReason.NOT_ENOUGH_SOURCES)
 
-        if require_primary and not pack.has_primary_source:
+        # 시세만 다루는 글은 1건으로 충분하지만, 그 1건이 1차 출처가 아니면
+        # 아무것도 보증하지 못한다 — 여기서는 예외를 두지 않는다.
+        if (require_primary or _is_market_data_only(pack)) and not pack.has_primary_source:
             reasons.append(RejectReason.NO_PRIMARY_SOURCE)
 
         if pack.current_market.is_stale:
@@ -158,10 +221,29 @@ class ResearchPackBuilder:
             if plan.missing_facts(available):
                 reasons.append(RejectReason.NOT_ENOUGH_SOURCES)
 
+        # §133 — 뉴스만으로 만든 글은 "뉴스 요약 블로그" 다.
+        # 우리가 직접 계산하거나 1차 출처에서 받은 근거가 하나도 없으면 쓰지 않는다.
+        if not _has_own_evidence(pack):
+            reasons.append(RejectReason.NOT_ENOUGH_SOURCES)
+
         if conflicts:
             reasons.append(RejectReason.FACT_CONFLICT)
 
         return list(dict.fromkeys(reasons))
+
+    def _required_sources(self, pack: ResearchPack) -> int:
+        """이 글에 필요한 출처 수.
+
+        시세 사건("BTC가 9% 움직였다")은 거래소 자체가 1차 출처이고,
+        이를 확인해 줄 두 번째 출처가 구조적으로 존재하지 않는다.
+        2건을 요구하면 가격 사건 글이 영구히 막힌다.
+
+        재무 수치나 뉴스 기반 주장이 섞이면 원래 기준을 그대로 적용한다.
+        """
+        minimum = int(self.config.get("app.article.minimum_sources", 2) or 2)
+        if not _is_market_data_only(pack):
+            return minimum
+        return int(self.config.get("app.article.minimum_sources_for_market_data", 1) or 1)
 
     # --- 조회 ---
 
@@ -191,10 +273,208 @@ class ResearchPackBuilder:
             is_stale=is_stale("quote", snapshot.timestamp, config=self.config, market=asset.market),
         )
 
+    def _price_levels(self, asset, market: MarketSnapshotRef) -> PriceLevels | None:  # noqa: ANN001
+        """고점 판정용 시세 이력. **길게 본다** — 짧으면 후킹 자체가 막힌다."""
+        from market_blog.repository.assets import PriceRepository
+
+        since = utcnow() - timedelta(days=self.options.level_history_days)
+        history = PriceRepository(self.session).history(asset.id, since=since, interval="1d")
+        return compute_price_levels(asset.id, history, current=market.price, as_of=market.as_of)
+
+    def _title_hooks(self, levels: PriceLevels | None, asset) -> list[TitleHookRef]:  # noqa: ANN001
+        """사실로 뒷받침되는 후킹만 싣는다 (§121 LOW_VALUE_CONTENT 방지)."""
+        hooks_cfg = self.config.get("writing.hooks", {}) or {}
+        if not hooks_cfg.get("enabled", True):
+            return []
+
+        # 데이터가 받쳐줘도 **매번 쓰지는 않는다.** 같은 투의 제목이 이어지면
+        # 읽는 사람에게도 기계가 찍어낸 것으로 보인다 (§121).
+        if self._hook_quota_used(hooks_cfg):
+            return []
+
+        found = available_hooks(
+            levels,
+            asset_name=asset.name or asset.symbol,
+            minimum_window_days=int(hooks_cfg.get("min_window_days", DEFAULT_MIN_WINDOW_DAYS)),
+            near_high_pct=float(hooks_cfg.get("near_high_pct", DEFAULT_NEAR_HIGH_PCT)),
+            deep_drawdown_pct=float(hooks_cfg.get("deep_drawdown_pct", 0.20)),
+        )
+        return [
+            TitleHookRef(
+                kind=hook.kind.value,
+                label=hook.label,
+                evidence=hook.evidence,
+                title_examples=list(hook.title_examples),
+            )
+            for hook in found
+        ]
+
+    def _hook_quota_used(self, hooks_cfg: dict) -> bool:
+        """최근 글 중 후킹 제목이 이미 상한에 닿았는가."""
+        from market_blog.repository.articles import ArticleRepository
+
+        ratio = float(hooks_cfg.get("max_ratio", 0.3))
+        window = int(hooks_cfg.get("recent_window", 10))
+        if ratio >= 1.0 or window <= 0:
+            return False
+
+        recent = ArticleRepository(self.session).recently_published(limit=window)
+        if not recent:
+            return False
+
+        used = sum(1 for article in recent if uses_hook_word(article.title))
+        return used / len(recent) >= ratio
+
+    def _price_history(self, asset) -> list[PricePointRef]:  # noqa: ANN001
+        """차트용 일봉. 본문 수치가 아니라 **그림 재료**다."""
+        from market_blog.repository.assets import PriceRepository
+
+        since = utcnow() - timedelta(days=self.options.level_history_days)
+        history = PriceRepository(self.session).history(asset.id, since=since, interval="1d")
+        return [PricePointRef(at=s.timestamp, close=float(s.price)) for s in history]
+
+    def _news(self, asset) -> list[NewsRef]:  # noqa: ANN001
+        """최근 뉴스. **글감이 아니라 맥락 재료다** (§121).
+
+        오래된 뉴스를 최신처럼 인용하지 않도록 구간을 좁게 잡는다.
+        """
+        from market_blog.repository.sources import SourceRepository
+
+        since = utcnow() - timedelta(days=NEWS_LOOKBACK_DAYS)
+        items = SourceRepository(self.session).news_for(asset.id, since=since, limit=NEWS_LIMIT)
+        return [
+            NewsRef(
+                id=item.id,
+                title=item.title,
+                publisher=item.publisher,
+                tier=item.source_tier,
+                published_at=item.published_at,
+                url=item.url,
+                summary=item.summary,
+            )
+            for item in items
+            if item.published_at is not None
+        ]
+
+    def _external_context(self, asset, plan: ResearchPlan) -> _ExternalContext:  # noqa: ANN001
+        """외부 지표와의 관계. **여기 없는 관계는 글에 쓸 수 없다.**
+
+        "금리가 오르면 코인이 떨어진다" 는 흔한 말이지만 근거 없이 쓰면 지어낸 문장이다.
+        상관계수와 과거 반응을 직접 계산해 싣는다.
+        """
+        from market_blog.intelligence.cross_asset import related_asset_ids
+        from market_blog.repository.assets import AssetRepository, PriceRepository
+        from market_blog.repository.sources import FactRepository
+
+        window = self.options.level_history_days
+        since = utcnow() - timedelta(days=window)
+
+        history = PriceRepository(self.session).history(asset.id, since=since, interval="1d")
+        if len(history) < MIN_PAIRS:
+            return _ExternalContext()
+
+        # **요청한 구간이 아니라 실제로 확보한 구간을 쓴다.**
+        # 400일을 요청해도 200일치뿐이면 "최근 400일" 은 거짓이다.
+        window = (history[-1].timestamp - history[0].timestamp).days + 1
+
+        asset_returns = to_daily_returns(
+            [(s.timestamp.date(), float(s.price)) for s in history]
+        )
+
+        facts = FactRepository(self.session)
+        correlations: list[CorrelationRef] = []
+        episodes: list[MacroEpisodeRef] = []
+
+        for series_id in plan.macro_series:
+            points = [
+                (f.effective_at.date(), f.value_num)
+                for f in facts.for_subject(f"{MACRO_SUBJECT_PREFIX}{series_id}")
+                if f.value_num is not None and f.effective_at >= since
+            ]
+            if len(points) < MIN_PAIRS:
+                continue
+
+            values = dict(points)
+            label = _macro_label(series_id, facts)
+
+            found = compute_correlation(
+                asset_returns,
+                values,
+                series_id=series_id,
+                label=label,
+                window_days=window,
+            )
+            if found is not None:
+                correlations.append(
+                    CorrelationRef(
+                        series_id=found.series_id,
+                        label=found.label,
+                        coefficient=found.coefficient,
+                        pairs=found.pairs,
+                        window_days=found.window_days,
+                        text=found.describe(),
+                    )
+                )
+
+            for episode in find_macro_episodes(
+                asset_returns, values, series_id=series_id, label=label
+            ):
+                episodes.append(
+                    MacroEpisodeRef(
+                        series_id=episode.series_id,
+                        label=episode.label,
+                        condition=episode.condition,
+                        direction=episode.direction,
+                        episodes=episode.episodes,
+                        average_return=episode.average_return,
+                        up_ratio=episode.up_ratio,
+                        horizon_days=episode.horizon_days,
+                        threshold=episode.threshold,
+                        text=episode.describe(),
+                    )
+                )
+
+        # 관련 자산과의 동행성. 도미넌스는 과거 이력이 없어 계산할 수 없지만
+        # **"이 코인이 비트코인을 따라 움직이나"** 는 우리 시세로 직접 낼 수 있다.
+        for peer_id in related_asset_ids(asset.id, self.config):
+            if not peer_id.startswith("CRYPTO:") or peer_id == asset.id:
+                continue
+            peer_history = PriceRepository(self.session).history(
+                peer_id, since=since, interval="1d"
+            )
+            if len(peer_history) < MIN_PAIRS:
+                continue
+            peer_values = {s.timestamp.date(): float(s.price) for s in peer_history}
+            peer_asset = AssetRepository(self.session).get(peer_id)
+            found = compute_correlation(
+                asset_returns,
+                peer_values,
+                series_id=peer_id,
+                label=(peer_asset.name if peer_asset else peer_id),
+                window_days=window,
+            )
+            if found is not None:
+                correlations.append(
+                    CorrelationRef(
+                        series_id=found.series_id,
+                        label=found.label,
+                        coefficient=found.coefficient,
+                        pairs=found.pairs,
+                        window_days=found.window_days,
+                        text=found.describe(),
+                    )
+                )
+
+        # 동행성이 뚜렷한 것부터 — 약한 관계를 앞세우면 글이 산만해진다.
+        correlations.sort(key=lambda c: abs(c.coefficient), reverse=True)
+        return _ExternalContext(correlations=correlations, episodes=episodes)
+
     def _price_reaction(self, topic: ScoredTopic) -> PriceReaction | None:
         from market_blog.repository.assets import PriceRepository
 
         event = topic.candidate.primary_event
+        if event is None:
+            return None  # 사건이 없으면 "사건 이후 수익률" 도 없다
         since = event.event_at - timedelta(days=self.options.price_history_days)
         history = PriceRepository(self.session).history(topic.asset_id, since=since, interval="1d")
         if not history:
@@ -244,6 +524,9 @@ class ResearchPackBuilder:
                 price=r.price,
                 change_rate=r.change_rate,
                 as_of=r.as_of,
+                period_high=r.period_high,
+                window_days=r.window_days,
+                drawdown_from_high=r.drawdown_from_high,
             )
             for r in collect_related(self.session, asset_id, self.config)
         ]
@@ -267,11 +550,34 @@ class ResearchPackBuilder:
             if fact.source is not None:
                 collected[fact.source.id] = _source_ref(fact.source)
 
-        for event in topic.candidate.events:
-            for source in event.sources:
-                collected[source.id] = _source_ref(source)
+        for source in topic.candidate.all_sources():
+            collected[source.id] = _source_ref(source)
 
         return list(collected.values())
+
+
+def _has_own_evidence(pack: ResearchPack) -> bool:
+    """뉴스 말고 **우리 데이터**가 있는가 (설계서 §133).
+
+    허용되는 파이프라인은 "이벤트 → 뉴스 + 공식자료 + 시장데이터 → 자체 분석" 이다.
+    뉴스 요약만 남으면 금지된 구조가 된다.
+    """
+    return bool(
+        pack.facts
+        or not pack.financial_changes.is_empty
+        or pack.current_market.price is not None
+        or pack.price_levels is not None
+        or pack.correlations
+        or pack.price_reaction.returns
+    )
+
+
+def _is_market_data_only(pack: ResearchPack) -> bool:
+    """이 글이 시세·거래량만 다루는가.
+
+    Fact(재무 수치)가 하나라도 있거나 실적 변화가 계산됐다면 시세 전용이 아니다.
+    """
+    return not pack.facts and pack.financial_changes.is_empty
 
 
 def detect_fact_conflicts(facts: list[Fact]) -> list[str]:
@@ -421,3 +727,23 @@ def build_research_pack(
     config: AppConfig | None = None,
 ) -> ResearchPack:
     return ResearchPackBuilder(session, config).build(topic)
+
+
+def _price_level_ref(levels: PriceLevels | None) -> PriceLevelRef | None:
+    if levels is None:
+        return None
+    return PriceLevelRef(
+        window_days=levels.window_days,
+        window_label=levels.window_label,
+        high=levels.high,
+        high_at=levels.high_at,
+        low=levels.low,
+        current=levels.current,
+        drawdown_from_high=levels.drawdown_from_high,
+        is_period_high=levels.is_period_high,
+    )
+
+
+def _macro_label(series_id: str, facts) -> str:  # noqa: ANN001
+    """FRED 제목은 길다 — 글에 쓸 짧은 이름을 붙인다."""
+    return MACRO_LABELS.get(series_id, series_id)

@@ -39,6 +39,7 @@ class Secrets(BaseSettings):
     kis_app_secret: str | None = None
     fred_api_key: str | None = None
     sec_user_agent: str | None = None
+    finnhub_api_key: str | None = None
     crypto_provider_api_key: str | None = None
     news_provider_api_key: str | None = None
 

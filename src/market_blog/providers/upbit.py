@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
-from market_blog.domain.enums import SourceTier
+from market_blog.domain.enums import Market, SourceTier
 from market_blog.providers.base import Capability, MarketPriceProvider
 from market_blog.providers.codes import CodeResolver
 from market_blog.providers.dto import CandleDTO, QuoteDTO
@@ -34,6 +34,7 @@ class UpbitProvider(MarketPriceProvider):
 
     capabilities = frozenset({Capability.QUOTE, Capability.CANDLES})
     default_tier = SourceTier.S
+    covered_markets = frozenset({Market.CRYPTO})
 
     def __init__(
         self,

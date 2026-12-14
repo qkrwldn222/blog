@@ -18,10 +18,14 @@ from market_blog.config import AppConfig, get_config, project_path, resolve_secr
 from market_blog.providers.base import Capability, Provider
 from market_blog.providers.cache import Cache, MemoryCache
 from market_blog.providers.codes import CodeResolver
+from market_blog.providers.coingecko import CoinGeckoProvider
 from market_blog.providers.dart import DartProvider
+from market_blog.providers.finnhub import FinnhubProvider
 from market_blog.providers.fixture import FixtureProvider
 from market_blog.providers.fred import FredProvider
 from market_blog.providers.http import HttpClient, RateLimiter
+from market_blog.providers.kis import KisProvider
+from market_blog.providers.kis_auth import KisAuth
 from market_blog.providers.sec import SecProvider
 from market_blog.providers.upbit import UpbitProvider
 
@@ -35,6 +39,7 @@ REQUIRED_SECRET_KEYS: dict[str, tuple[str, ...]] = {
     "kis": ("app_key_env", "app_secret_env"),
     "upbit": (),  # Quotation API 는 인증 없이 조회 가능
     "crypto_global": (),
+    "finnhub": ("api_key_env",),
 }
 
 
@@ -94,8 +99,35 @@ class ProviderRegistry:
         return [p for p in self._providers.values() if p.supports(capability)]
 
     def first_for(self, capability: Capability) -> Provider | None:
-        """해당 기능을 가진 첫 Provider. 없으면 None — 호출자가 수집을 건너뛴다."""
+        """해당 기능을 가진 첫 Provider. 없으면 None — 호출자가 수집을 건너뛴다.
+
+        주의: Provider 마다 다루는 자산이 다르다. 특정 자산의 데이터가 필요하면
+        `first_for` 가 아니라 `try_each` 를 써야 한다 — 첫 Provider 가 그 자산을
+        모르면 다음을 시도해야 하기 때문이다.
+        """
         return next(iter(self.for_capability(capability)), None)
+
+    def try_each(self, capability: Capability, call):  # noqa: ANN001
+        """해당 기능을 가진 Provider 를 차례로 시도한다.
+
+        `AssetNotSupportedError` 는 "이 Provider 가 다루지 않는 자산"이라는 뜻이므로
+        다음 Provider 로 넘어간다. 그 외 오류는 그대로 올린다 — 네트워크 장애를
+        "지원하지 않음"으로 잘못 읽으면 조용히 데이터가 비어버린다.
+
+        모두 실패하면 마지막 AssetNotSupportedError 를 올린다.
+        """
+        from market_blog.providers.errors import AssetNotSupportedError
+
+        last: AssetNotSupportedError | None = None
+        for provider in self.for_capability(capability):
+            try:
+                return provider, call(provider)
+            except AssetNotSupportedError as exc:
+                last = exc
+                continue
+        if last is not None:
+            raise last
+        return None, None
 
     def close(self) -> None:
         for provider in self._providers.values():
@@ -167,6 +199,30 @@ def _build_upbit(ctx: _BuildContext) -> Provider:
     )
 
 
+def _build_finnhub(ctx: _BuildContext) -> Provider:
+    spec = ctx.spec("finnhub")
+    return FinnhubProvider(
+        ctx.client("finnhub"),
+        api_key=resolve_secret(spec["api_key_env"]) or "",
+        quote_ttl=ctx.ttl("quote", 60),
+        resolver=ctx.resolver,
+        config=ctx.config,
+    )
+
+
+def _build_coingecko(ctx: _BuildContext) -> Provider:
+    # 무료 플랜은 키가 필요 없다 — 있으면 헤더로 붙는다.
+    spec = ctx.spec("crypto_global")
+    key = resolve_secret(spec.get("api_key_env", "")) if spec.get("api_key_env") else None
+    headers = {"x-cg-demo-api-key": key} if key else None
+    return CoinGeckoProvider(
+        ctx.client("crypto_global", headers=headers),
+        quote_ttl=ctx.ttl("quote", 60),
+        candle_ttl=ctx.ttl("daily_candle", 900),
+        resolver=ctx.resolver,
+    )
+
+
 def _build_fred(ctx: _BuildContext) -> Provider:
     spec = ctx.spec("fred")
     return FredProvider(
@@ -199,12 +255,34 @@ def _build_dart(ctx: _BuildContext) -> Provider:
     )
 
 
-# 실제 Adapter 등록표. Step 5 에서 KIS 를 추가한다.
+def _build_kis(ctx: _BuildContext) -> Provider:
+    spec = ctx.spec("kis")
+    cache_path = spec.get("token_cache")
+    auth = KisAuth(
+        base_url=spec["base_url"],
+        app_key=resolve_secret(spec["app_key_env"]) or "",
+        app_secret=resolve_secret(spec["app_secret_env"]) or "",
+        cache_path=project_path(str(cache_path)) if cache_path else None,
+        timeout=float(spec.get("timeout_sec", 15)),
+    )
+    return KisProvider(
+        ctx.client("kis"),
+        auth,
+        resolver=ctx.resolver,
+        quote_ttl=ctx.ttl("quote", 45),
+        candle_ttl=ctx.ttl("daily_candle", 600),
+    )
+
+
+# 실제 Adapter 등록표.
 _ADAPTERS: dict[str, Callable[[_BuildContext], Provider]] = {
     "upbit": _build_upbit,
+    "crypto_global": _build_coingecko,
+    "finnhub": _build_finnhub,
     "fred": _build_fred,
     "sec": _build_sec,
     "dart": _build_dart,
+    "kis": _build_kis,
 }
 
 

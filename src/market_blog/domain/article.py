@@ -87,8 +87,13 @@ class Article(Base):
     sources: Mapped[list[Source]] = relationship(secondary=article_sources)
 
     def filename(self, symbol: str | None = None) -> str:
-        """`YYYY-MM-DD_{market}_{symbol}_{article-type}_{slug}.md` (설계서 §43)."""
-        date = (self.data_as_of or self.generated_at).strftime("%Y-%m-%d")
+        """`YYYY-MM-DD_{market}_{symbol}_{article-type}_{slug}.md` (설계서 §43).
+
+        날짜는 **발행일**(`generated_at`)이다. `data_as_of`(데이터 기준시각)를 쓰면
+        주말·휴장일에 며칠 전 날짜로 저장된다 — 미국장 금요일 종가로 월요일에 쓴 글이
+        금요일 파일이 된다. 데이터 기준시각은 front matter 에 그대로 남는다.
+        """
+        date = self.generated_at.strftime("%Y-%m-%d")
         sym = (symbol or (self.assets[0].symbol if self.assets else "market")).lower()
         atype = self.article_type.value.lower().replace("_", "-")
         return f"{date}_{self.market.value.lower()}_{sym}_{atype}_{self.slug}.md"

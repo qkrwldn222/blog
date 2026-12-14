@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Protocol, TypeVar
 
 from pydantic import BaseModel
@@ -128,20 +129,43 @@ class ClaudeClient:
         )
 
     def _ensure_client(self):  # noqa: ANN202
+        """SDK 클라이언트를 만든다.
+
+        인증 경로가 여러 개다 — `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`,
+        `ant auth login` 프로필. 키 환경변수만 보고 막으면 프로필로 인증한
+        사용자가 쓸 수 없다. **SDK 가 해석하게 두고, 정말 아무것도 없을 때만** 막는다.
+        """
         if self._client is not None:
             return self._client
 
-        if not get_secrets().anthropic_api_key:
-            raise LLMUnavailableError(
-                "ANTHROPIC_API_KEY 가 없다. `.env` 에 키를 넣거나 --dry-run 으로 실행한다."
-            )
         try:
             import anthropic
         except ImportError as exc:  # pragma: no cover - 설치 환경 문제
             raise LLMUnavailableError(f"anthropic 패키지를 설치해야 한다: {exc}") from exc
 
-        self._client = anthropic.Anthropic()
+        try:
+            self._client = anthropic.Anthropic()
+        except Exception as exc:
+            # SDK 가 자격증명을 하나도 찾지 못하면 생성 단계에서 실패한다.
+            raise LLMUnavailableError(
+                "Anthropic 자격증명을 찾지 못했다. `.env` 에 ANTHROPIC_API_KEY 를 넣거나 "
+                "`ant auth login` 으로 로그인한다. 키 없이 확인만 하려면 --dry-run 을 쓴다."
+            ) from exc
+
         return self._client
+
+    def has_credentials(self) -> bool:
+        """자격증명이 있어 보이는가. 확정이 아니라 사전 안내용이다."""
+        import os
+
+        secrets = get_secrets()
+        if secrets.anthropic_api_key or os.environ.get("ANTHROPIC_AUTH_TOKEN"):
+            return True
+        # `ant auth login` 프로필
+        config_dir = Path(
+            os.environ.get("ANTHROPIC_CONFIG_DIR", Path.home() / ".config" / "anthropic")
+        )
+        return (config_dir / "credentials").is_dir()
 
     def structured(
         self,
@@ -177,6 +201,10 @@ class ClaudeClient:
                 output_format=schema,
                 output_config={"effort": effort or self.effort},
             )
+        except anthropic.AuthenticationError as exc:
+            raise LLMUnavailableError(
+                f"{stage}: 인증 실패 — ANTHROPIC_API_KEY 가 올바른지 확인한다."
+            ) from exc
         except anthropic.APIStatusError as exc:
             raise LLMUnavailableError(f"{stage}: API 오류 {exc.status_code} — {exc}") from exc
         except anthropic.APIConnectionError as exc:

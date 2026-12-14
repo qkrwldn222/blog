@@ -16,7 +16,9 @@ markets:
       open: "09:00"
       close: "15:30"
     indices: ["KOSPI", "KOSDAQ"]
-    macro_series: []
+    # 원/달러와 미 금리가 국내 수출주 서술의 기본 맥락이다.
+    macro_series:
+      ["DEXKOUS", "DGS10", "DTWEXBGS", "NASDAQCOM", "DCOILWTICO"]
     watchlist:
       - id: "KRX:005930"
         name: "삼성전자"
@@ -28,7 +30,8 @@ markets:
         name: "SK하이닉스"
         asset_type: STOCK
         sector: "반도체"
-        codes: {}   # TODO: DART corp_code 확인 후 입력
+        codes:
+          dart: "00164779"   # market-blog dart-code 로 확인 (종목코드 000660 일치)
     surprise:
       abs_daily_return: 0.05
       volume_ratio_20d: 2.0
@@ -42,7 +45,9 @@ markets:
       open: "09:30"
       close: "16:00"
     indices: ["SPX", "NDX", "DJI"]
-    macro_series: ["DGS10", "DFF", "CPIAUCSL", "UNRATE"]
+    macro_series:
+      ["DGS10", "DGS2", "DFF", "CPIAUCSL", "UNRATE", "NASDAQCOM", "VIXCLS",
+       "DCOILWTICO", "SP500"]
     watchlist:
       - id: "NASDAQ:NVDA"
         name: "NVIDIA"
@@ -50,12 +55,14 @@ markets:
         sector: "Semiconductors"
         codes:
           sec_cik: "1045810"
+          kis_exchange: "NAS"
       - id: "NASDAQ:TSLA"
         name: "Tesla"
         asset_type: STOCK
         sector: "Automobiles"
         codes:
           sec_cik: "1318605"
+          kis_exchange: "NAS"
     surprise:
       abs_daily_return: 0.04
       volume_ratio_20d: 2.0
@@ -66,7 +73,12 @@ markets:
     timezone: UTC
     session:
       always_open: true   # 24시간 거래
-    macro_series: []
+    # 코인은 유동성·달러·위험선호에 붙는다. 인과를 단정하진 않되 맥락으로 싣는다.
+    # FRED(거시) + CoinGecko(시장 집계). 도미넌스는 CoinGecko 만 준다.
+    macro_series:
+      ["DFF", "DGS10", "DTWEXBGS", "NASDAQCOM", "VIXCLS", "DCOILWTICO", "SP500",
+       "GVZCLS", "GOLD_PAXG",
+       "BTC_DOMINANCE", "ETH_DOMINANCE", "CRYPTO_TOTAL_MARKET_CAP"]
     watchlist:
       - id: "CRYPTO:BTC"
         name: "비트코인"
@@ -88,4 +100,6 @@ markets:
 cross_asset:
   "NASDAQ:NVDA": ["NASDAQ:AMD", "NYSE:TSM", "ETF:SOXX", "INDEX:NDX", "MACRO:DGS10"]
   "CRYPTO:BTC": ["CRYPTO:ETH", "CRYPTO:SOL", "MACRO:BTC_DOMINANCE", "MACRO:DXY", "MACRO:DGS10"]
+  "CRYPTO:ETH": ["CRYPTO:BTC", "CRYPTO:SOL", "MACRO:BTC_DOMINANCE", "MACRO:DGS10"]
+  "CRYPTO:SOL": ["CRYPTO:BTC", "CRYPTO:ETH", "MACRO:BTC_DOMINANCE", "MACRO:DGS10"]
   "KRX:005930": ["KRX:000660", "INDEX:KOSPI", "MACRO:USDKRW", "NASDAQ:NVDA"]

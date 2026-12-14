@@ -25,6 +25,16 @@ class ArticleRepository(BaseRepository[Article]):
             stmt = stmt.limit(limit)
         return list(self.session.scalars(stmt))
 
+    def recently_published(self, limit: int = 10) -> list[Article]:
+        """최근 확정된 글. **초안은 세지 않는다** — 아직 나간 글이 아니다."""
+        stmt = (
+            select(Article)
+            .where(Article.status.in_((ArticleStatus.READY, ArticleStatus.PUBLISHED)))
+            .order_by(Article.generated_at.desc())
+            .limit(limit)
+        )
+        return list(self.session.scalars(stmt))
+
     def by_slug(self, slug: str) -> Article | None:
         return self.session.scalars(select(Article).where(Article.slug == slug)).first()
 

@@ -122,7 +122,7 @@ def test_asset_id_helpers():
 def test_article_filename_format(session: Session, nvda: Asset):
     article = make_article("엔비디아 실적 이후 달라진 4가지", "nvda-earnings-what-changed")
     article.assets.append(nvda)
-    article.data_as_of = datetime(2026, 9, 17, 3, 30, tzinfo=UTC)
+    article.generated_at = datetime(2026, 9, 17, 3, 30, tzinfo=UTC)
     session.add(article)
     session.flush()
 
@@ -131,8 +131,20 @@ def test_article_filename_format(session: Session, nvda: Asset):
 
 def test_article_filename_without_asset():
     article = make_article("오늘 미국증시 정리", "us-daily", ArticleType.DAILY_MARKET)
-    article.data_as_of = datetime(2026, 9, 17, tzinfo=UTC)
+    article.generated_at = datetime(2026, 9, 17, tzinfo=UTC)
     assert article.filename().startswith("2026-09-17_us_market_daily-market_")
+
+
+def test_article_filename_uses_publication_date_not_data_date():
+    """미국장 금요일 종가로 월요일에 쓴 글이 금요일 파일이 되면 안 된다.
+
+    주말·휴장일에는 data_as_of 가 며칠 전이다.
+    """
+    article = make_article("엔비디아 실적", "nvda-earnings")
+    article.generated_at = datetime(2026, 9, 21, tzinfo=UTC)  # 월요일 발행
+    article.data_as_of = datetime(2026, 9, 18, 20, 0, tzinfo=UTC)  # 금요일 종가
+
+    assert article.filename().startswith("2026-09-21_")
 
 
 def test_article_defaults_to_discovered(session: Session):

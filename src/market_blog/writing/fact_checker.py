@@ -19,6 +19,25 @@ from market_blog.research.research_pack import ResearchPack
 from market_blog.writing.claims import ClaimKind, NumericClaim, extract_claims, split_sentences
 
 # 표기 반올림을 허용하는 상대 오차. "+5.9%" 는 0.0589... 에서 나온다.
+# 뉴스 인용 수치의 근거 키 접두사
+NEWS_KEY_PREFIX = "news:"
+
+# 인용임을 드러내는 표지. 하나라도 있으면 매체를 밝힌 것으로 본다.
+ATTRIBUTION_MARKERS = (
+    "에 따르면",
+    "에 의하면",
+    "이 보도",
+    "가 보도",
+    "보도했다",
+    "밝혔다",
+    "전했다",
+    "전망했다",
+    "예상했다",
+    "분석했다",
+    "따르면",
+    "인용",
+)
+
 RELATIVE_TOLERANCE = 0.02
 # 아주 작은 값은 상대 오차가 무의미하므로 절대 오차를 함께 본다.
 ABSOLUTE_TOLERANCE = 0.005
@@ -34,6 +53,8 @@ class SentenceCheck:
     claims: tuple[NumericClaim, ...] = ()
     matched_fact_ids: tuple[str, ...] = ()
     unverified: tuple[NumericClaim, ...] = ()
+    # 뉴스에서 인용했는데 매체를 밝히지 않은 수치
+    unattributed: tuple[NumericClaim, ...] = ()
 
     @property
     def has_claims(self) -> bool:
@@ -69,13 +90,22 @@ class FactCheckReport:
         return [s for s in self.sentences if s.has_claims and not s.is_verified]
 
     @property
+    def unattributed(self) -> list[SentenceCheck]:
+        """뉴스 수치를 매체 없이 쓴 문장. 남의 주장이 우리 관측처럼 읽힌다."""
+        return [s for s in self.sentences if s.unattributed]
+
+    @property
     def checked_count(self) -> int:
         return len([s for s in self.sentences if s.has_claims])
 
     @property
     def passed(self) -> bool:
         """미검증 수치가 없고 신뢰도 기준을 넘겨야 통과다."""
-        return not self.unverified and self.confidence >= self.minimum_confidence
+        return (
+            not self.unverified
+            and not self.unattributed
+            and self.confidence >= self.minimum_confidence
+        )
 
     @property
     def status(self) -> ArticleStatus:
@@ -89,6 +119,12 @@ class FactCheckReport:
         for check in self.unverified:
             numbers = ", ".join(c.raw for c in check.unverified)
             lines.append(f"[{check.section}] 검증 안 된 수치 {numbers} — {_ellipsis(check.text)}")
+        for check in self.unattributed:
+            numbers = ", ".join(c.raw for c in check.unattributed)
+            lines.append(
+                f"[{check.section}] 뉴스에서 인용한 수치 {numbers} 에 매체가 없다 "
+                f'— "OO에 따르면" 을 붙인다 — {_ellipsis(check.text)}'
+            )
         if self.confidence < self.minimum_confidence:
             lines.append(f"신뢰도 {self.confidence:.2f} < 기준 {self.minimum_confidence:.2f}")
         return lines
@@ -149,6 +185,7 @@ class FactChecker:
     ) -> SentenceCheck:
         claims = tuple(extract_claims(sentence))
         unverified: list[NumericClaim] = []
+        unattributed: list[NumericClaim] = []
         matched: list[str] = []
 
         for claim in claims:
@@ -162,7 +199,12 @@ class FactChecker:
             fact_id = find_supporting_key(claim, allowed)
             if fact_id is None:
                 unverified.append(claim)
-            elif fact_id not in matched:
+                continue
+            # **뉴스에서 온 수치는 출처를 밝혀야 한다** (§121·Writer 규칙 12).
+            # 매체를 빼고 쓰면 남의 주장이 우리 관측처럼 읽힌다.
+            if fact_id.startswith(NEWS_KEY_PREFIX) and not _is_attributed(sentence):
+                unattributed.append(claim)
+            if fact_id not in matched:
                 matched.append(fact_id)
 
         # 섹션이 선언한 fact_id 도 함께 남긴다 (Writer 가 근거로 지목한 것).
@@ -177,6 +219,7 @@ class FactChecker:
             claims=claims,
             matched_fact_ids=tuple(matched),
             unverified=tuple(unverified),
+            unattributed=tuple(unattributed),
         )
 
     def _confidence(self, report: FactCheckReport, pack: ResearchPack) -> float:
@@ -188,12 +231,15 @@ class FactChecker:
         tier_factor = {0: 1.0, 1: 0.95, 2: 0.9, 3: 0.75, 4: 0.5}.get(best_tier, 0.5)
 
         # 확인 안 된 항목이 많으면 신뢰도를 낮춘다 — 모르는 게 많은 글이다.
-        unknown_penalty = min(0.15, 0.03 * len(pack.unknowns))
+        # 수집하지 못한 항목도 함께 센다. 본문에 쓰지는 않지만(내부 사정이라)
+        # 글이 덜 완전한 것은 사실이므로 신뢰도에는 반영한다.
+        unknown_penalty = min(0.15, 0.03 * (len(pack.unknowns) + len(pack.missing_data)))
 
         return round(max(0.0, min(1.0, verified_ratio * tier_factor - unknown_penalty)), 3)
 
     def _reject_reason(self, report: FactCheckReport) -> RejectReason | None:
-        if report.unverified:
+        if report.unverified or report.unattributed:
+            # 매체를 밝히지 않은 인용도 출처 문제다 — 남의 주장이 우리 관측처럼 읽힌다.
             return RejectReason.UNSOURCED_NUMBER
         if report.confidence < report.minimum_confidence:
             return RejectReason.LOW_CONFIDENCE
@@ -229,6 +275,55 @@ def allowed_values(pack: ResearchPack) -> dict[str, set[float]]:
         values.update(_forms(change.current - change.previous))
         allowed[key] = values
 
+    # 고점·저점은 Fact 행이 아니지만 팩이 보증하는 값이다.
+    if pack.price_levels is not None:
+        levels = pack.price_levels
+        level_values: set[float] = set()
+        for value in (levels.high, levels.low, levels.current):
+            level_values.update(_forms(value))
+        level_values.update(_forms(levels.drawdown_from_high))
+        level_values.update(_forms(levels.drawdown_from_high * 100))
+        if levels.current:
+            # 고점까지 남은 거리 — "전고점까지 1.4%" 형태로 쓰인다.
+            gap = levels.high / levels.current - 1
+            level_values.update(_forms(gap))
+            level_values.update(_forms(gap * 100))
+        allowed["price_levels"] = level_values
+
+    # 뉴스에서 인용한 수치. **그 기사(제목+요약)에 실제로 있는 숫자만 허용한다.**
+    # 우회로가 아니다 — "OO에 따르면 X" 를 쓰려면 OO가 정말 X 라고 했어야 한다.
+    for item in pack.news:
+        quoted: set[float] = set()
+        for claim in extract_claims(f"{item.title} {item.summary or ''}"):
+            if claim.value is not None and claim.is_numeric:
+                quoted.update(_forms(claim.value))
+                for candidate in claim.candidates:
+                    quoted.update(_forms(candidate))
+        if quoted:
+            allowed[f"{NEWS_KEY_PREFIX}{item.id}"] = quoted
+
+    # 동행성·과거 반응도 팩이 보증하는 수치다.
+    external: set[float] = set()
+    for correlation in pack.correlations:
+        external.update(_forms(correlation.coefficient))
+        external.update(_forms(float(correlation.pairs)))
+        external.update(_forms(float(correlation.window_days)))
+    for episode in pack.macro_episodes:
+        external.update(_forms(episode.average_return))
+        external.update(_forms(episode.average_return * 100))
+        external.update(_forms(float(episode.episodes)))
+        external.update(_forms(episode.up_ratio))
+        external.update(_forms(episode.up_ratio * 100))
+        # 조건 임계값도 본문에 등장한다 ("VIX 가 하루 10% 이상 움직인 날").
+        # 판정이 `abs(change) >= threshold` 라 **상하 대칭**이다 —
+        # "나스닥 -1.5% 이상" 처럼 음수로 쓰는 것도 같은 조건이다.
+        for sign in (1, -1):
+            external.update(_forms(episode.threshold * sign))
+            external.update(_forms(episode.threshold * sign * 100))
+        external.update(_forms(float(episode.horizon_days)))
+    if external:
+        allowed["external_context"] = external
+
     reaction: set[float] = set()
     for value in pack.price_reaction.returns.values():
         reaction.update(_forms(value))
@@ -262,6 +357,11 @@ def allowed_values(pack: ResearchPack) -> dict[str, set[float]]:
         if related.change_rate is not None:
             values.update(_forms(related.change_rate))
             values.update(_forms(related.change_rate * 100))
+        if related.period_high is not None:
+            values.update(_forms(related.period_high))
+        if related.drawdown_from_high is not None:
+            values.update(_forms(related.drawdown_from_high))
+            values.update(_forms(related.drawdown_from_high * 100))
         if values:
             allowed[f"related:{related.asset_id}"] = values
 
@@ -292,14 +392,30 @@ def _allowed_periods(pack: ResearchPack) -> set[str]:
 
 
 def find_supporting_key(claim: NumericClaim, allowed: dict[str, set[float]]) -> str | None:
-    """이 수치를 보증하는 근거 키를 찾는다. 없으면 None."""
-    for key, values in allowed.items():
-        for candidate in claim.candidates or ((claim.value,) if claim.value is not None else ()):
-            if candidate is None:
-                continue
-            if any(_close(candidate, value) for value in values):
+    """이 수치를 보증하는 근거 키를 찾는다. 없으면 None.
+
+    **우리 데이터를 먼저 본다.** 같은 숫자가 우리 계산에도 뉴스에도 있으면
+    인용이 아니라 우리 관측이다 — 뉴스 키가 먼저 잡히면 멀쩡한 문장이
+    "매체를 밝혀라" 로 반려된다 (실제로 57% 가 그렇게 걸렸다).
+    """
+    candidates = claim.candidates or ((claim.value,) if claim.value is not None else ())
+    values = [c for c in candidates if c is not None]
+    if not values:
+        return None
+
+    own = {k: v for k, v in allowed.items() if not k.startswith(NEWS_KEY_PREFIX)}
+    quoted = {k: v for k, v in allowed.items() if k.startswith(NEWS_KEY_PREFIX)}
+
+    for source in (own, quoted):
+        for key, allowed_values_for_key in source.items():
+            if any(_close(c, value) for c in values for value in allowed_values_for_key):
                 return key
     return None
+
+
+def _is_attributed(sentence: str) -> bool:
+    """이 문장이 남의 말임을 밝히고 있는가."""
+    return any(marker in sentence for marker in ATTRIBUTION_MARKERS)
 
 
 def _close(left: float, right: float) -> bool:
